@@ -4,6 +4,7 @@ import contextlib
 import os
 import shutil
 import sys
+import threading
 
 CODES = {"bold": 1, "dim": 2, "red": 31, "green": 32, "yellow": 33, "blue": 34, "magenta": 35, "cyan": 36}
 
@@ -49,7 +50,13 @@ def note(text, *names):
     print(paint(f"# {text}", *(names or ("dim",))))
 
 
-_working = []
+_working = {}  # per thread: the page's server reads a day while another request saves
+
+
+def doing(thread):
+    """the slow step `thread` runs now, the innermost: what the page shows while it waits; None when idle"""
+    steps = _working.get(thread)
+    return steps[-1] if steps else None
 
 
 @contextlib.contextmanager
@@ -57,15 +64,19 @@ def working(text):
     """`# text…` on the terminal while a slow step runs, so that it doesn't look stuck; wiped when
     it's done. Inside another one, the outer text stays: it says more than a network call's. Nothing
     when stderr is piped"""
-    shown = not _working and sys.stderr.isatty() and os.environ.get("TERM") != "dumb"
+    thread = threading.get_ident()
+    steps = _working.setdefault(thread, [])
+    shown = not steps and sys.stderr.isatty() and os.environ.get("TERM") != "dumb"
     if shown:
         sys.stderr.write(paint(f"# {text}…", "dim") if on() else f"# {text}…")
         sys.stderr.flush()
-    _working.append(text)
+    steps.append(text)
     try:
         yield
     finally:
-        _working.pop()
+        steps.pop()
+        if not steps:
+            del _working[thread]
         if shown:
             sys.stderr.write("\r\033[K")
             sys.stderr.flush()
