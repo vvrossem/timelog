@@ -7,6 +7,7 @@ import datetime as dt
 import functools
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -104,6 +105,21 @@ class Client:
             at += len(answer.get("worklogs", []))
             if not answer.get("worklogs") or at >= answer.get("total", 0):
                 return out
+
+
+def find(client, text, most=20):
+    """{key: summary} of the cards whose key is `text`, or whose summary has a word starting with
+    each of its words, the latest updated first"""
+    key = text.strip().upper()
+    if re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", key):
+        jql = f"key = {key}"
+    else:
+        words = re.findall(r"\w+", text)[:5]  # letters and digits only: nothing to escape in JQL
+        if not words:
+            return {}
+        jql = " AND ".join(f'summary ~ "{w}*"' for w in words) + " ORDER BY updated DESC"
+    answer = client.call("POST", "/search/jql", {"jql": jql, "fields": ["summary"], "maxResults": most})
+    return {i["key"]: i.get("fields", {}).get("summary", "") for i in answer.get("issues", [])}
 
 
 def text_of(adf):
