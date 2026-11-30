@@ -90,8 +90,6 @@ aside.card { position: sticky; top: 16px; max-height: calc(100vh - 32px); overfl
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-#entries tr { cursor: pointer; }
-#entries tr:hover { background: var(--hover); }
 tbody tr.selected { background: var(--hover); box-shadow: inset 3px 0 0 var(--select); }
 td.num, td.time, td.min { white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.num, td.min { color: var(--muted); text-align: right; }
@@ -101,6 +99,32 @@ td.num, td.min { color: var(--muted); text-align: right; }
 .totals { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 14px; margin-top: 12px; }
 .totals .t { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 .notes { margin: 0; padding-left: 18px; }
+
+/* cards */
+.group { border-top: 1px solid var(--border); padding: 8px 0; }
+.group:first-child { border-top: none; padding-top: 0; }
+.group-head, .row { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 8px; padding: 6px 8px;
+  border-radius: 6px; cursor: pointer; align-items: baseline; }
+.group-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.group-head .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.group-head .time { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.group-head .time .dim { font-weight: 400; margin-left: 6px; }
+.group .comment { padding: 0 8px 4px; overflow-wrap: anywhere; }
+.group.todo .group-head { cursor: default; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { grid-template-columns: 96px 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
+.row .when, .row .m { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .m { text-align: right; color: var(--muted); }
+.row .lane { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.row .lane::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-head:hover, .row:hover, .group-head.selected, .row.selected { background: var(--hover); }
+.group-head.selected, .row.selected { box-shadow: inset 3px 0 0 var(--select); }
+.group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
+.group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
+#detail .row { grid-template-columns: 96px minmax(0, 1fr) 44px; }
+#detail .row .name { display: none; }
+@media (max-width: 600px) { .row { grid-template-columns: 90px minmax(0, 1fr) 40px; } .row .lane { display: none; } }
 
 /* to answer, answered */
 .asked { list-style: none; margin: 0; padding: 0; }
@@ -199,14 +223,9 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
         </div>
       </section>
       <section class="card">
-        <h2>Entries<span class="count" id="entries-count"></span></h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>#</th><th>Time</th><th>Min</th><th>Task</th><th>From</th><th>Comment</th></tr></thead>
-            <tbody id="entries"></tbody>
-          </table>
-        </div>
-        <div id="no-entries" class="empty" hidden></div>
+        <h2>Cards<span class="count" id="groups-count"></span></h2>
+        <div id="groups"></div>
+        <div id="no-groups" class="empty" hidden></div>
       </section>
       <section class="card" id="notes-card" hidden>
         <h2>To look at</h2>
@@ -239,7 +258,7 @@ const MIN_ZOOM = 10 * 60000;
 let view = null;
 let zoom = null;  // {start, end} in ms, or the whole day
 const focus = new Set();  // the categories highlighted; none: all of them
-let panel = { mode: "none" };  // what the panel shows: none, entry {n}, question {id}, answered {i}
+let panel = { mode: "none" };  // what the panel shows: none, entry {n}, row {id}, group {task}, question {id}, answered {i}
 let saved = null;  // {text, locate}: the last change, shown on top of the panel
 
 // --- helpers -------------------------------------------------------------------------------------
@@ -368,7 +387,7 @@ function render() {
   $("cards").replaceChildren(...view.cards.map((card) => el("option", { value: card })));
   drawChart();
   drawAsked();
-  drawEntries();
+  drawGroups();
   drawNotes();
   drawWorklogs();
   showNothing();
@@ -406,8 +425,22 @@ function entriesOf(answer) {
   return kept.length || answer.kind === "added" ? kept : there;
 }
 
+function rowOf(id) {
+  return view.rows.find((r) => r.id === id);
+}
+
+function groupOf(task) {
+  return view.groups.find((g) => g.task === task);
+}
+
+function entriesOfGroup(g) {
+  return g.rows.flatMap((id) => rowOf(id).entries);
+}
+
 function isSelected(n) {
   if (panel.mode === "entry") return panel.n === n;
+  if (panel.mode === "row") return Boolean(rowOf(panel.id)?.entries.includes(n));
+  if (panel.mode === "group") return Boolean(groupOf(panel.task) && entriesOfGroup(groupOf(panel.task)).includes(n));
   if (panel.mode === "question") return Boolean(current()?.entries.includes(n));
   if (panel.mode === "answered") return entriesOf(current()).some((e) => e.n === n);
   return false;
@@ -417,6 +450,14 @@ function mark() {
   for (const node of document.querySelectorAll("[data-n]")) node.classList.toggle("selected", isSelected(Number(node.dataset.n)));
   for (const node of document.querySelectorAll("[data-q]")) {
     node.classList.toggle("selected", panel.mode === "question" && Number(node.dataset.q) === panel.id);
+  }
+  for (const node of document.querySelectorAll("[data-row]")) {
+    const row = rowOf(Number(node.dataset.row));
+    node.classList.toggle("selected", (panel.mode === "row" && row.id === panel.id)
+      || (panel.mode === "question" && row.question === panel.id) || (panel.mode === "entry" && row.entries.includes(panel.n)));
+  }
+  for (const node of document.querySelectorAll("[data-g]")) {
+    node.classList.toggle("selected", panel.mode === "group" && node.dataset.g === panel.task);
   }
   for (const node of document.querySelectorAll("[data-a]")) {
     node.classList.toggle("selected", panel.mode === "answered" && Number(node.dataset.a) === panel.i);
@@ -438,7 +479,7 @@ function ticks(start, end, inner) {
 function setZoom(next) {
   zoom = next;
   drawChart();
-  drawEntries();
+  drawGroups();
 }
 
 function drawChart() {
@@ -576,26 +617,58 @@ function drawAsked() {
   }));
 }
 
-function drawEntries() {
-  const body = $("entries");
-  body.replaceChildren();
-  const rows = view.entries.filter(listed);
-  const filtered = rows.length !== view.entries.length;
-  $("entries-count").textContent = filtered ? `${rows.length} of ${view.entries.length}${zoom ? `, ${hm(zoom.start)}-${hm(zoom.end)}` : ""}`
-                                            : String(rows.length);
-  $("no-entries").hidden = rows.length > 0;
-  $("no-entries").textContent = view.entries.length ? "No entry in this stretch or these categories." : "Nothing recorded that day.";
-  for (const e of rows.sort((a, b) => a.start.localeCompare(b.start) || a.n - b.n)) {
-    const tr = el("tr", { tabindex: 0, "data-n": e.n });
-    const task = el("td");
-    task.append(taskChip(e.task, e.kind));
-    tr.append(el("td", { class: "num" }, e.n), el("td", { class: "time" }, `${hhmm(e.start)}-${hhmm(e.end)}`),
-              el("td", { class: "min" }, e.minutes), task, el("td", { class: "dim" }, e.sources),
-              el("td", { class: e.default ? "default" : "" }, e.comment));
-    tr.addEventListener("click", () => open(e.n));
-    tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(e.n); });
-    body.append(tr);
+const LANE_KINDS = { agent: "agent", call: "call", todo: "todo", work: "work" };
+
+function rowButton(r) {
+  const button = el("button", { class: "row", type: "button", "data-row": r.id,
+                                title: `${r.task} · ${hhmm(r.start)}-${hhmm(r.end)} · ${r.minutes} min` });
+  button.append(el("span", { class: "when" }, `${hhmm(r.start)}-${hhmm(r.end)}`),
+                el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
+                el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
+                el("span", { class: "m" }, fmt(r.minutes)));
+  button.addEventListener("click", () => openRow(r));
+  const li = el("li");
+  li.append(button);
+  return li;
+}
+
+// a card's block: its key, Jira summary, time and comment, then its rows; the rows without a card first
+function drawGroups() {
+  const box = $("groups");
+  box.replaceChildren();
+  const listedRows = view.rows.filter(listed);
+  const shown = new Set(listedRows.map((r) => r.id));
+  const todo = listedRows.filter((r) => r.kind === "todo");
+  if (todo.length) {
+    const block = el("div", { class: "group todo" });
+    const head = el("div", { class: "group-head" });
+    head.append(taskChip("Without a card", "todo"), el("span", { class: "sum" }, "answer them above, or click one"),
+                el("span", { class: "time" }, fmt(todo.reduce((sum, r) => sum + r.minutes, 0))));
+    const list = el("ul", { class: "rows" });
+    list.append(...todo.map(rowButton));
+    block.append(head, list);
+    box.append(block);
   }
+  const groups = view.groups.filter((g) => g.rows.some((id) => shown.has(id)));
+  for (const g of groups) {
+    const block = el("div", { class: "group" });
+    const head = el("button", { class: "group-head", type: "button", "data-g": g.task, title: "See this card, move or drop all of it" });
+    const time = el("span", { class: "time" }, fmt(g.minutes));
+    if (g.jira !== g.minutes) time.append(el("span", { class: "dim" }, `Jira ${fmt(g.jira)}`));
+    const kinds = g.rows.map((id) => rowOf(id).kind);
+    head.append(taskChip(g.task, kinds.every((k) => k === "agent") ? "agent" : "work"), el("span", { class: "sum" }, g.summary), time);
+    head.addEventListener("click", () => showGroup(g.task));
+    block.append(head);
+    if (g.comment) block.append(el("div", { class: "comment" + (g.default ? " default" : "") }, g.comment));
+    const list = el("ul", { class: "rows" });
+    list.append(...g.rows.map(rowOf).filter((r) => shown.has(r.id)).map(rowButton));
+    block.append(list);
+    box.append(block);
+  }
+  const filtered = listedRows.length !== view.rows.length;
+  $("groups-count").textContent = `${groups.length}${filtered ? ` shown${zoom ? `, ${hm(zoom.start)}-${hm(zoom.end)}` : ""}` : ""}`;
+  $("no-groups").hidden = listedRows.length > 0;
+  $("no-groups").textContent = view.rows.length ? "Nothing in this stretch or these categories." : "Nothing recorded that day.";
   mark();
 }
 
@@ -642,15 +715,21 @@ function panelStart(title, mode) {
 function showNothing() {
   const body = panelStart("Entry", { mode: "none" });
   const text = view.questions.length
-    ? "Click a stretch to answer in the list or on the chart, or an entry to see it and change its card."
-    : view.entries.length ? "Nothing left to answer that day. Click an entry to see it and change its card." : "";
+    ? "Click a stretch to answer in the list or on the chart, or a card or one of its rows to change its card."
+    : view.entries.length ? "Nothing left to answer that day. Click a card or one of its rows to see it and change its card." : "";
   body.append(el("p", { class: "dim" }, text));
 }
 
+// a bar of the chart: the row holding it, or its question
 function open(n) {
-  const q = view.entries.find((e) => e.n === n)?.kind === "todo" ? view.questions.find((q) => q.entries.includes(n)) : null;
-  if (q) showQuestion(q.id);
+  const row = view.rows.find((r) => r.entries.includes(n));
+  if (row) openRow(row);
   else showEntry(n);
+}
+
+function openRow(r) {
+  if (r.question !== null) showQuestion(r.question);
+  else showRow(r.id);
 }
 
 // a card field with suggestions, the scopes of a rule, and the buttons: send(task, scope, button)
@@ -856,11 +935,12 @@ async function showEntry(n) {
   body.append(wrap);
 }
 
-function editForm(entries, scopes, initial) {
+// after a change, `reopen(first)` shows what now holds the first entry's time
+function editForm(entries, scopes, initial, reopen = reopenEntry, dropLabel = entries.length > 1 ? "Drop them" : "Drop it") {
   const first = entries[0];
   return answerForm({
     scopes, initial, give: "Save",
-    drop: { label: entries.length > 1 ? "Drop them" : "Drop it", title: "No card: it goes to no worklog" },
+    drop: { label: dropLabel, title: "No card: it goes to no worklog" },
     send: async (task, scope) => {
       const done = await post("/api/set", { entries: entries.map((e) => ({ n: e.n, start: e.start })), task, scope });
       if (done.error) return done.error;
@@ -871,12 +951,104 @@ function editForm(entries, scopes, initial) {
                 locate: () => answeredAt(first.start, entries[entries.length - 1].end, ["dropped"]) };
       if (!(await load(view.date, true))) return null;
       status("Saved: " + saved.text);
-      const again = view.entries.find((x) => x.lane === first.lane && overlaps(x, first));
-      if (again && task !== "-") showEntry(again.n);
-      else showNothing();
+      if (task === "-" || !reopen(first, task.toUpperCase())) showNothing();
       return null;
     },
   });
+}
+
+function reopenEntry(first) {
+  const again = view.entries.find((x) => x.lane === first.lane && overlaps(x, first));
+  if (again) showEntry(again.n);
+  return Boolean(again);
+}
+
+function reopenRow(first, task) {
+  const there = view.rows.filter((r) => r.lane === first.lane && overlaps(r, first));
+  const again = there.find((r) => r.task.toUpperCase() === task) || there[0];
+  if (again) openRow(again);
+  return Boolean(again);
+}
+
+function reopenGroup(_first, task) {
+  const g = view.groups.find((g) => g.task.toUpperCase() === task || g.task.toUpperCase().startsWith(task + ":"));
+  if (g) showGroup(g.task);
+  return Boolean(g);
+}
+
+function rowHead(r) {
+  const head = el("div", { class: "detail-head" });
+  head.append(taskChip(r.task, r.kind), el("span", { class: "dim" }, `${r.lane} · ${hhmm(r.start)}-${hhmm(r.end)} · ${fmt(r.minutes)}`));
+  return head;
+}
+
+// a row: what it holds, its entries, and a card for all of them
+async function showRow(id) {
+  const r = rowOf(id);
+  if (!r) return showNothing();
+  const body = panelStart("Row", { mode: "row", id });
+  body.append(rowHead(r));
+  if (r.name) body.append(el("p", { class: "dim" }, r.name));
+  const loading = el("p", { class: "dim" }, "Loading…");
+  body.append(loading);
+  let got;
+  startBusy("Reading the row");
+  try {
+    got = await getJSON(`/api/row?date=${encodeURIComponent(view.date)}&n=${r.entries.join(",")}`);
+  } catch (err) {
+    loading.textContent = err.message;
+    return;
+  } finally {
+    stopBusy();
+  }
+  if (panel.mode !== "row" || panel.id !== id) return;
+  loading.remove();
+  for (const section of got.sections) {
+    const div = el("div", { class: "q-section" });
+    div.append(el("h3", {}, section.label), el("pre", {}, section.lines.join("\n")));
+    body.append(div);
+  }
+  const entries = r.entries.map((n) => view.entries.find((e) => e.n === n)).filter(Boolean);
+  if (entries.length > 1) {
+    const details = el("details", { class: "glances" });
+    details.append(el("summary", {}, `${entries.length} entries`));
+    const list = el("ul", { class: "pieces" });
+    for (const e of entries) {
+      const li = el("li");
+      const what = el("button", { class: "link", type: "button" }, `${hhmm(e.start)}-${hhmm(e.end)}`);
+      what.addEventListener("click", () => showEntry(e.n));
+      li.append(el("span", { class: "m" }, e.minutes + "m"), what);
+      list.append(li);
+    }
+    details.append(list);
+    body.append(details);
+  }
+  const wrap = el("div", { class: "form" });
+  wrap.append(el("h3", { class: "sub" }, "Change its card"));
+  wrap.append(editForm(entries, got.scopes, r.task, reopenRow, "Drop it").form);
+  body.append(wrap);
+}
+
+// a card: its rows, and another card for all of it
+function showGroup(task) {
+  const g = groupOf(task);
+  if (!g) return showNothing();
+  const body = panelStart("Card", { mode: "group", task });
+  const head = el("div", { class: "detail-head" });
+  head.append(taskChip(g.task, "work"), el("span", { class: "dim" }, `${fmt(g.minutes)} logged · Jira gets ${fmt(g.jira)}`));
+  body.append(head);
+  if (g.summary) body.append(el("p", {}, g.summary));
+  if (g.comment) body.append(el("p", { class: g.default ? "default" : "" }, g.comment));
+  const list = el("ul", { class: "rows" });
+  list.append(...g.rows.map(rowOf).map(rowButton));
+  body.append(list);
+  const entries = entriesOfGroup(g).map((n) => view.entries.find((e) => e.n === n)).filter(Boolean)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const wrap = el("div", { class: "form" });
+  wrap.append(el("h3", { class: "sub" }, "Move all of it to another card"));
+  wrap.append(editForm(entries, [], g.task, reopenGroup, "Drop all of it").form);
+  body.append(wrap);
+  mark();
 }
 
 function showAnswered(i) {
@@ -950,7 +1122,7 @@ function drawFilters() {
   $("show-all").hidden = focus.size === 0;
   if (view && view.bounds) {
     drawChart();
-    drawEntries();
+    drawGroups();
   }
 }
 

@@ -530,6 +530,25 @@ def review_rows(day, gaps, events):
     """the review's rows and what each is made of: a line per agent session and task, then your
     entries grouped per task while less than JOIN_GAP apart (per window for those to answer), and
     the gaps"""
+    return labelled(day, named_rows(day, gaps, events))
+
+
+def labelled(day, named):
+    """the rows of named_rows, and their labels: an agent's or a group's own time, then its name"""
+    entries, rows, labels = day["entries"], [], []
+    for row, name in named:
+        indices = row.indices or (row.index,)
+        if row.kind == "gap":
+            name = review.GAP
+        elif row.kind == "agent" or len(indices) > 1:  # its span holds other lines: its own time is its minutes
+            name = f"{daily.fmt(dt.timedelta(minutes=sum(daily.minutes(entries[i - 1]) for i in indices)))} {name}".rstrip()
+        rows.append(row)
+        labels.append(name)
+    return rows, labels
+
+
+def named_rows(day, gaps, events):
+    """(row, the name of what most of it is) for the review's rows, as review_rows groups them"""
     entries = day["entries"]
 
     def name(e):  # what an entry is mostly made of
@@ -553,23 +572,15 @@ def review_rows(day, gaps, events):
             continue
         open_[key] = [e.task, e.source, [i], label]
         groups.append(open_[key])
-    rows, labels = [], []
-    for (session, task), indices in sessions.items():
-        rows.append(review.Row("", "", task, "agent", 0, tuple(indices), session))
-        total = sum(daily.minutes(entries[i - 1]) for i in indices)
-        labels.append(f"{daily.fmt(dt.timedelta(minutes=total))} {name(entries[indices[0] - 1])}".rstrip())
+    out = [(review.Row("", "", task, "agent", 0, tuple(indices), session), name(entries[indices[0] - 1]))
+           for (session, task), indices in sessions.items()]
     yours = []
     for task, _source, indices, label in groups:
         first, last = entries[indices[0] - 1], entries[indices[-1] - 1]
-        if len(indices) > 1:  # its span holds other lines: its own time is its minutes
-            label = f"{daily.fmt(dt.timedelta(minutes=sum(daily.minutes(entries[i - 1]) for i in indices)))} {label}".rstrip()
         yours.append((review.Row(f"{first.start:%H:%M}", f"{last.end:%H:%M}", task, "entry", indices[0],
                                  tuple(indices)), label))
-    yours += [(review.Row(f"{g0:%H:%M}", f"{g1:%H:%M}", config.UNATTRIBUTED, "gap", 0), review.GAP) for g0, g1 in gaps]
-    for row, label in sorted(yours, key=lambda rl: (rl[0].start, rl[0].index)):
-        rows.append(row)
-        labels.append(label)
-    return rows, labels
+    yours += [(review.Row(f"{g0:%H:%M}", f"{g1:%H:%M}", config.UNATTRIBUTED, "gap", 0), "") for g0, g1 in gaps]
+    return out + sorted(yours, key=lambda rl: (rl[0].start, rl[0].index))
 
 
 def edit(text):
