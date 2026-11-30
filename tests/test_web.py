@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from timelog import config, jira, jira_rest, model, sources, store, style, web
-from helpers import DATE, FakeJira, at, ev, mine, written_rules
+from helpers import DATE, FakeJira, at, ev, mine, prompt, written_rules
 
 
 def window(hhmm, minutes, title):
@@ -145,6 +145,33 @@ def test_a_search_asks_jira_for_the_key_or_the_words(text, jql):
     assert jira_rest.find(fake, text) == {"GHI-1": "to review"}
     assert fake.calls[0][2] == {"jql": jql, "fields": ["summary"], "maxResults": 20}
     assert jira_rest.find(fake, '"*') == {} and len(fake.calls) == 1
+
+
+def test_a_comment_is_saved_and_empty_brings_the_suggestion_back(built, monkeypatch):
+    monkeypatch.setattr(web.daily, "default_comment", lambda task, *rest: f"worked on {task}")
+    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    assert (group["task"], group["comment"], group["default"]) == ("ABC-1", "worked on ABC-1", True)
+    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "  Discount\non invoice lines "})
+    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    assert (group["comment"], group["default"]) == ("Discount on invoice lines", False)
+    assert store.load_day(DATE)["comments"] == {"ABC-1": "Discount on invoice lines"}
+    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": ""})
+    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    assert (group["comment"], group["default"]) == ("worked on ABC-1", True)
+    with pytest.raises(web.Stale):
+        web.comment(DATE, web.build(DATE), {"task": "XYZ-9", "comment": "elsewhere"})
+    with pytest.raises(web.Invalid):
+        web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": None})
+
+
+def test_a_card_shows_its_prs_and_prompts_to_write_the_comment_from(built, monkeypatch):
+    monkeypatch.setattr(web.model, "pr_info", lambda repo, number: {"title": "Discount rounding"})
+    events = day_events() + [prompt("09:01", "ABC-1", text="<ide_selection>x</ide_selection>\nfix the discount rounding"),
+                             prompt("09:10", "ABC-1", text="open https://github.com/acme/shop/pull/12 for ABC-1")]
+    b = web.build(DATE)
+    assert web.card_view(b["day"], events, "ABC-1") == {
+        "prs": [{"ref": "acme/shop#12", "title": "Discount rounding"}],
+        "prompts": ["fix the discount rounding", "open https://github.com/acme/shop/pull/12 for ABC-1"]}
 
 
 def test_an_entry_shows_what_it_is_made_of(built):
@@ -292,6 +319,7 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     (f"/api/entry?date={DATE}&n=9", "GET", None, None, 400),
     (f"/api/row?date={DATE}&n=1,9", "GET", None, None, 400),
     (f"/api/row?date={DATE}&n=", "GET", None, None, 400),
+    (f"/api/card?date={DATE}&task=XYZ-9", "GET", None, None, 400),
     ("/api/search?q=a", "GET", None, None, 400),
     ("/api/search?q=invoice", "GET", None, None, 503),  # Jira isn't set up
     ("/nope", "GET", None, None, 404),
