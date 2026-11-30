@@ -56,6 +56,39 @@ def test_the_questions_are_the_reviews(built):
     assert {"label": "what was open", "lines": [" 20m  libreoffice  Q4 planning.ods"]} in spreadsheet["sections"]
 
 
+def test_the_day_is_listed_per_card_in_the_reviews_rows(built):
+    view = web.day_view(DATE, web.build(DATE))
+    assert [(r["task"], r["lane"], r["kind"], r["entries"], r["question"]) for r in view["rows"]] == [
+        ("ABC-1", "agent s1", "agent", [1], None), ("?", "you", "todo", [2], 1),
+        ("DEF-2", "you", "work", [3], None), ("?", "you", "todo", [4], 3)]
+    rows = {r["id"]: r for r in view["rows"]}
+    assert [(g["task"], g["minutes"], g["jira"], [rows[i]["entries"] for i in g["rows"]]) for g in view["groups"]] == [
+        ("ABC-1", 30, 30, [[1]]), ("DEF-2", 20, 20, [[3]])]
+
+
+def test_your_entries_of_a_card_close_together_are_one_row(days, monkeypatch):
+    events = [mine("10:00", "DEF-2", minutes=10), mine("10:10", "XYZ-9", minutes=15), mine("10:25", "DEF-2", minutes=10)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = web.day_view(DATE, web.build(DATE))
+    assert [(r["task"], r["entries"], r["minutes"]) for r in view["rows"]] == [("DEF-2", [1, 3], 20), ("XYZ-9", [2], 15)]
+    assert [(g["task"], g["minutes"]) for g in view["groups"]] == [("DEF-2", 20), ("XYZ-9", 15)]
+
+
+def test_a_row_you_added_says_so(built):
+    answer("09:30", "ABC-1")  # the stretch with nothing active becomes an entry you added
+    rows = web.day_view(DATE, web.build(DATE))["rows"]
+    assert [(r["start"][11:16], r["task"], r["name"]) for r in rows if r["lane"] == "you"][:1] == [
+        ("09:30", "ABC-1", "added by you")]
+
+
+def test_a_row_shows_what_it_holds_and_the_rules_it_can_become(built):
+    b = web.build(DATE)
+    row = web.row_view(b["day"], b["events"], [2])
+    assert row == {"sections": [{"label": "what was open", "lines": [" 20m  libreoffice  Q4 planning.ods"]}],
+                   "scopes": ['the libreoffice window "Q4 planning.ods"']}
+
+
 def test_an_entry_shows_what_it_is_made_of(built):
     b = web.build(DATE)
     entry = web.entry_view(b["day"], b["events"], 3)
@@ -187,6 +220,8 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     question = json.loads(body)["questions"][1]
     status, _kind, body = call(server, f"/api/entry?date={DATE}&n=3")
     assert status == 200 and json.loads(body)["task"] == "DEF-2"
+    status, _kind, body = call(server, f"/api/row?date={DATE}&n=2,4")
+    assert status == 200 and json.loads(body)["scopes"] == ['the libreoffice window "Q4 planning.ods"']
     status, _kind, body = call(server, "/api/answer", "POST", body={
         "date": DATE, "question": 1, "start": question["start"], "task": "ABC-1", "scope": None})
     assert (status, json.loads(body)) == (200, {"changed": 2})
@@ -197,6 +232,8 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     ("/api/day?date=2026-02-30", "GET", None, None, 400),
     ("/api/day?date=2999-01-01", "GET", None, None, 400),
     (f"/api/entry?date={DATE}&n=9", "GET", None, None, 400),
+    (f"/api/row?date={DATE}&n=1,9", "GET", None, None, 400),
+    (f"/api/row?date={DATE}&n=", "GET", None, None, 400),
     ("/nope", "GET", None, None, 404),
     ("/api/day", "GET", "evil.example:5610", None, 403),
     ("/api/answer", "POST", None, {"Origin": "https://evil.example"}, 403),

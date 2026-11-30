@@ -14,6 +14,7 @@ import webbrowser
 from . import cli
 from . import config
 from . import daily
+from . import jira
 from . import model
 from . import questions
 from . import reviewing
@@ -33,9 +34,10 @@ def build(date):
     with style.working("counting the day"):
         day, gaps, notes = daily.build_day(date, events)
     with style.working("preparing the questions"):
-        rows, labels = reviewing.review_rows(day, gaps, events)
+        named = reviewing.named_rows(day, gaps, events)
+        rows, labels = reviewing.labelled(day, named)
         asked = reviewing.questions_of(date, day, rows, labels, events)
-    return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked}
+    return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked, "named": named}
 
 
 def kind_of(entry):
@@ -57,6 +59,41 @@ def question_view(i, row, q):
             "sections": [{"label": label, "lines": lines} for label, lines in q.sections if lines],
             "options": [{"task": task, "summary": summary, "why": why} for task, summary, why in q.options],
             "scopes": [what for what, _rule in q.scopes]}
+
+
+def rows_view(day, named, asked):
+    """the review's rows but the gaps, as the editor lists them: a line per agent session and card,
+    your entries of a card joined while close; a row without a card points to its question"""
+    entries, out = day["entries"], []
+    for i, (row, name) in enumerate(named):
+        if row.kind == "gap" or row.task == config.DROP:
+            continue
+        numbers = list(row.indices or (row.index,))
+        line = [entries[n - 1] for n in numbers]
+        longest = max(line, key=daily.minutes)
+        if not name and all(e.source == "manual" for e in line):  # nothing recorded in it to name it after
+            name = "added by you"
+        out.append({**span(min(e.start for e in line), max(e.end for e in line)), "id": i, "task": row.task,
+                    "lane": model.lane_of(longest.streams), "kind": kind_of(longest), "name": name,
+                    "minutes": sum(daily.minutes(e) for e in line), "entries": numbers,
+                    "question": next((j for j, (r, _q) in enumerate(asked) if r == row), None)})
+    return sorted(out, key=lambda r: (r["start"], r["id"]))
+
+
+def cards_view(date, day, rows):
+    """the day per card, in order of its first row: its Jira summary, the time logged and what Jira
+    gets, its comment and its rows"""
+    known = (jira.load(date) or {"known": {}})["known"]
+    tasks = list(dict.fromkeys(r["task"] for r in rows if not model.is_unattributed(r["task"])))
+    out = []
+    for task in tasks:
+        mine = [r for r in rows if r["task"] == task]
+        lines = sync.day_worklogs(day, [e for e in day["entries"] if e.task == task], model.card_regex())
+        out.append({"task": task, "summary": known.get(jira.card_of_task(task, model.card_regex()), {}).get("summary", ""),
+                    "minutes": sum(r["minutes"] for r in mine), "jira": sum(w.minutes for w in lines),
+                    "comment": daily.comment_of(day, task) or "", "default": task not in day["comments"],
+                    "rows": [r["id"] for r in mine]})
+    return out
 
 
 def answers_of(day):
@@ -89,6 +126,7 @@ def day_view(date, built):
     worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment}
                 for w in lines]
     sent = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
+    rows = rows_view(day, built["named"], built["asked"])
     return {
         "date": date,
         "label": daily.short_date(date),
@@ -109,6 +147,8 @@ def day_view(date, built):
         "notes": list(notes),
         "pushed": daily.handed_over(day),
         "questions": [question_view(i, row, q) for i, (row, q) in enumerate(built["asked"])],
+        "rows": rows,
+        "groups": cards_view(date, day, rows),
         "answers": answers_of(day),
         "cards": sorted(set(reviewing.cards_to_offer(date, day))),
     }
@@ -128,6 +168,15 @@ def entry_view(day, events, n):
         "prompts": [{"when": p.when.isoformat(), "text": p.text} for p in prompts],
         "scopes": [what for what, _rule in reviewing.piece_scopes([entry], events)[1]],
     }
+
+
+def row_view(day, events, numbers):
+    """what a row's entries hold, as a question shows it, and the rules a card given to them can become"""
+    line = [day["entries"][n - 1] for n in numbers]
+    _name, scopes = reviewing.piece_scopes(line, events)
+    return {"sections": [{"label": label, "lines": lines}
+                         for label, lines in reviewing.what_it_holds(line, day["entries"], events) if lines],
+            "scopes": [what for what, _rule in scopes]}
 
 
 class Invalid(ValueError):
@@ -297,6 +346,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not n.isdigit() or not 1 <= int(n) <= len(day["entries"]):
                         raise Invalid(f"no entry {n} on {date}")
                     return self.send(200, entry_view(day, events, int(n)))
+            if url.path == "/api/row":
+                date = date_of(query)
+                with self.busy():
+                    day, events = self.day(date)["day"], self.day(date)["events"]
+                    numbers = query.get("n", [""])[0].split(",")
+                    if not all(n.isdigit() and 1 <= int(n) <= len(day["entries"]) for n in numbers):
+                        raise Invalid(f"no entries {','.join(numbers)} on {date}")
+                    return self.send(200, row_view(day, events, [int(n) for n in numbers]))
             return self.send(404, {"error": f"no {url.path}"})
         except Invalid as e:
             return self.send(400, {"error": str(e)})
