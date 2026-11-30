@@ -209,6 +209,14 @@ details.glances summary { cursor: pointer; }
 details.glances .pieces { margin-top: 4px; color: var(--text); }
 .prompt { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .prompt time { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+.pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -4px 0 12px; padding: 8px 12px;
+  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--todo) 55%, var(--border));
+  background: color-mix(in srgb, var(--todo) 10%, var(--surface)); }
+.pending[hidden] { display: none; }
+.pending .lead { font-weight: 600; margin-right: 4px; }
+.pending button { font-size: 13px; padding: 2px 10px; }
+.pending button[aria-current="date"] { border-color: var(--text); font-weight: 600; }
+.pending .dim { font-size: 12px; }
 </style>
 </head>
 <body>
@@ -226,6 +234,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
       <button id="reload" title="Read ActivityWatch again">Refresh</button>
     </div>
   </header>
+  <nav id="pending" class="pending" aria-label="Days not sent to Jira" hidden></nav>
   <div id="busy" class="busy" role="status" aria-live="polite" hidden>
     <span class="spinner" aria-hidden="true"></span><span id="busy-text"></span><span id="busy-secs" class="secs"></span>
   </div>
@@ -420,6 +429,7 @@ function render() {
   $("pushed").hidden = !view.pushed;
   $("next").disabled = view.date >= view.today;
   $("date").max = view.today;
+  drawPending();
   if (view.jira) status("Jira wasn't asked about the day's cards: " + view.jira, true);
   drawChart();
   drawAsked();
@@ -626,10 +636,7 @@ function drawAsked() {
   $("asked-card").hidden = n === 0 && done === 0;
   $("asked-count").textContent = String(n);
   $("todo-badge").hidden = n === 0;
-  for (const id of ["push-open", "push-open-2"]) {
-    $(id).hidden = !view.worklogs.length;
-    $(id).textContent = view.pushed ? "Jira…" : "Send to Jira…";
-  }
+  for (const id of ["push-open", "push-open-2"]) $(id).hidden = !view.worklogs.length;
   $("todo-badge").textContent = `${n} to answer`;
   $("asked").replaceChildren(...view.questions.map((q) => {
     const button = el("button", { "data-q": q.id });
@@ -824,6 +831,7 @@ async function showPlan() {
         return;
       }
       saved = { text: "entered in Tempo: the day is handed over", locate: null };
+      loadPending();
       if (await load(view.date, true)) showPlan();
     });
     actions.append(done);
@@ -850,6 +858,7 @@ async function showPlan() {
       send.textContent = "Sent in part";
       return;
     }
+    loadPending();
     saved = { text: `sent to Jira: ${res.body.changed} worklog${res.body.changed > 1 ? "s" : ""} added, updated or deleted`, locate: null };
     if (!(await load(view.date, true))) return;
     status("Saved: " + saved.text);
@@ -857,6 +866,38 @@ async function showPlan() {
   });
   actions.append(send, again);
   body.append(actions, error);
+}
+
+// the days before today not sent to Jira, or with work after their push, the oldest first: an
+// answer helps the days after it. The server takes seconds to find them: the page doesn't wait
+let pendingDays = [];
+
+async function loadPending() {
+  try {
+    pendingDays = (await getJSON("/api/pending")).days;
+  } catch (e) {
+    pendingDays = [];  // the day still works without the list
+  }
+  drawPending();
+}
+
+function drawPending() {
+  const late = view && pendingDays.some((d) => d.date === view.date && d.late !== null);  // sent, then more work
+  for (const id of ["push-open", "push-open-2"]) $(id).textContent = view?.pushed && !late ? "Jira…" : "Send to Jira…";
+  const bar = $("pending");
+  bar.hidden = !pendingDays.length;
+  if (!pendingDays.length) return;
+  const n = pendingDays.length;
+  bar.replaceChildren(el("span", { class: "lead" }, `${n} day${n > 1 ? "s" : ""} not in Jira yet:`));
+  for (const d of pendingDays) {
+    const button = el("button", { type: "button", title: d.late !== null ? "Sent, then you worked more that day: only that work is new"
+                                                                         : "Not sent to Jira yet" },
+                      `${d.label} · ${fmt(d.late !== null ? d.late : d.logged)}${d.late !== null ? " after the push" : ""}`);
+    if (view && view.date === d.date) button.setAttribute("aria-current", "date");
+    button.addEventListener("click", () => load(d.date));
+    bar.append(button);
+  }
+  bar.append(el("span", { class: "dim" }, "oldest first: an answer helps the days after it"));
 }
 
 function showNothing() {
@@ -1481,7 +1522,7 @@ $("todo-badge").addEventListener("click", () => view && view.questions.length &&
 let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => view && drawChart(), 100); });
 
-load(new URLSearchParams(location.search).get("date") || isoDate(new Date()));
+load(new URLSearchParams(location.search).get("date") || isoDate(new Date())).then(loadPending);
 </script>
 </body>
 </html>

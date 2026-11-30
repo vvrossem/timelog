@@ -466,3 +466,27 @@ def test_worklogs_changed_since_shown_arent_marked_entered(attributed, monkeypat
     web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})  # another tab
     with pytest.raises(web.Stale, match="look at it again"):
         web.entered(DATE, web.build(DATE), {"plan": shown})
+
+
+def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, monkeypatch, server):
+    calls = []
+
+    def pending(today):
+        calls.append(today)
+        day = {"entries": [model.Entry("ABC-1", at("09:00"), at("10:30"), "auto", ("me focus",))]}
+        return [("2026-10-19", day, None), ("2026-10-16", day, [(at("17:00"), at("17:20"))])]
+    monkeypatch.setattr(web.reviewing, "pending_days", pending)
+    monkeypatch.setattr(web, "PENDING", {})
+    days = json.loads(call(server, "/api/pending")[2])["days"]
+    assert days == [{"date": "2026-10-19", "label": "Mon 19.10", "logged": 90, "late": None},
+                    {"date": "2026-10-16", "label": "Fri 16.10", "logged": 90, "late": 20}]
+    call(server, "/api/pending")
+    assert len(calls) == 1  # kept
+    call(server, f"/api/day?date={DATE}")
+    question = json.loads(call(server, f"/api/day?date={DATE}")[2])["questions"][0]
+    call(server, "/api/answer", "POST", body={"date": DATE, "question": 0, "start": question["start"], "task": "-"})
+    call(server, "/api/pending")
+    assert len(calls) == 2  # checked again once the day changed
+    os.utime(store.day_path(DATE), (1, 2_000_000_000))  # the terminal pushed it meanwhile
+    call(server, "/api/pending")
+    assert len(calls) == 3
