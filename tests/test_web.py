@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from timelog import config, jira, jira_rest, model, sources, store, style, web
-from helpers import DATE, FakeJira, at, ev, mine, prompt, written_rules
+from helpers import DATE, FakeJira, at, ev, jira_worklog, mine, prompt, written_rules
 
 
 def window(hhmm, minutes, title):
@@ -392,3 +392,77 @@ def test_the_server_searches_jira(server, monkeypatch):
     monkeypatch.setattr(jira_rest, "Client", lambda: FakeJira({}, []))
     status, _kind, body = call(server, "/api/search?q=refund")
     assert (status, json.loads(body)) == (200, {"cards": [{"task": "GHI-1", "summary": "to review", "why": "Jira"}]})
+
+
+@pytest.fixture
+def attributed(days, monkeypatch):
+    """a day with every entry on a card, ABC-1 and DEF-2, both known to a fake Jira holding a
+    worklog made by hand in Tempo"""
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [ev("09:00", "ABC-1", minutes=30),
+                                                                    mine("10:30", "DEF-2", minutes=20)])
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web, "ASKED", set())
+    fake = FakeJira({"ABC-1": {"summary": "Discount"}, "DEF-2": {"summary": "Refund"}},
+                    [jira_worklog("77", "ABC-1", "14:00", 15)])
+    monkeypatch.setattr(jira_rest, "available", lambda: True)
+    monkeypatch.setattr(jira_rest, "Client", lambda: fake)
+    return fake
+
+
+def test_the_plan_is_the_pushs_and_sending_it_records_what_jira_took(attributed):
+    plan = web.plan_view(DATE, web.build(DATE))["plan"]
+    assert [(p["action"], p["card"], p["start"][11:16], p["minutes"]) for p in plan] == [
+        ("add", "ABC-1", "09:00", 30), ("add", "DEF-2", "10:30", 20), ("foreign", "ABC-1", "14:00", 15)]
+    assert web.push_day(DATE, web.build(DATE), {"plan": plan}) == 2
+    assert [c[:2] for c in attributed.calls if c[0] == "POST" and "worklog" in c[1]] == [
+        ("POST", "/issue/ABC-1/worklog"), ("POST", "/issue/DEF-2/worklog")]
+    assert [(p["card"], p["minutes"]) for p in store.load_day(DATE)["pushed"]] == [("ABC-1", 30), ("DEF-2", 20)]
+    assert web.day_view(DATE, web.build(DATE))["pushed"]
+
+
+def test_a_plan_that_changed_since_it_was_shown_isnt_sent(attributed):
+    plan = web.plan_view(DATE, web.build(DATE))["plan"]
+    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})
+    with pytest.raises(web.Stale, match="look at it again"):
+        web.push_day(DATE, web.build(DATE), {"plan": plan})
+    assert not [c for c in attributed.calls if c[0] == "POST" and "worklog" in c[1]]
+
+
+def test_jira_failing_midway_keeps_what_it_took(attributed, monkeypatch):
+    real = attributed.call
+
+    def call(method, path, body=None, params=None):
+        if method == "POST" and path == "/issue/DEF-2/worklog":
+            raise SystemExit("# Jira answered 400 to POST /issue/DEF-2/worklog: closed")
+        return real(method, path, body, params)
+    monkeypatch.setattr(attributed, "call", call)
+    plan = web.plan_view(DATE, web.build(DATE))["plan"]
+    with pytest.raises(SystemExit, match="closed. 1 of 2 sent"):
+        web.push_day(DATE, web.build(DATE), {"plan": plan})
+    assert [p["card"] for p in store.load_day(DATE)["pushed"]] == ["ABC-1"]
+    assert [p["action"] for p in web.plan_view(DATE, web.build(DATE))["plan"]][:2] == ["add", "add"]  # DEF-2 still to send
+
+
+def test_a_day_with_entries_without_a_card_cant_be_sent(built, monkeypatch):
+    assert web.plan_view(DATE, web.build(DATE)) == {"blocked": "2 unattributed entries: set their card first"}
+    monkeypatch.setattr(jira_rest, "available", lambda: True)
+    with pytest.raises(web.Invalid, match="unattributed"):
+        web.push_day(DATE, web.build(DATE), {"plan": []})
+
+
+def test_without_jira_the_plan_is_for_tempo_and_the_day_can_be_marked_entered(attributed, monkeypatch):
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    view = web.plan_view(DATE, web.build(DATE))
+    assert [(p["action"], p["card"], p["minutes"]) for p in view["plan"]] == [("enter", "ABC-1", 30), ("enter", "DEF-2", 20)]
+    assert view["entered"] is False
+    assert web.entered(DATE, web.build(DATE), {"plan": view["plan"]}) == 2
+    assert web.day_view(DATE, web.build(DATE))["pushed"]  # handed over
+
+
+def test_worklogs_changed_since_shown_arent_marked_entered(attributed, monkeypatch):
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    shown = web.plan_view(DATE, web.build(DATE))["plan"]
+    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})  # another tab
+    with pytest.raises(web.Stale, match="look at it again"):
+        web.entered(DATE, web.build(DATE), {"plan": shown})

@@ -5,6 +5,7 @@ import contextlib
 import datetime as dt
 import http.server
 import importlib.resources
+import io
 import json
 import threading
 import time
@@ -319,6 +320,81 @@ def comment(date, built, body):
     return 1
 
 
+def blocker(date, day):
+    """why the day can't be sent, as `push` would refuse it: entries without a card, cards Jira
+    doesn't know or retired; None when it can"""
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):  # "Jira not asked": the plan reads Jira anyway
+            sync.worklog_lines(argparse.Namespace(date=date), day)
+    except SystemExit as e:
+        return str(e.code).removeprefix("# ")
+    return None
+
+
+def plan_lines(actions):
+    """the plan as the page shows it and sends it back: what changed since is found by comparing"""
+    return [{"action": x.action, "card": x.card, "start": x.started.isoformat(), "minutes": x.minutes,
+             "comment": x.comment, "id": x.worklog_id} for x in actions]
+
+
+def tempo_plan(lines):
+    """the worklogs to enter in Tempo, as the page shows them and sends them back"""
+    return [{"action": "enter", "card": w.card, "start": w.started.isoformat(), "minutes": w.minutes,
+             "comment": w.comment, "id": None} for w in lines]
+
+
+def plan_view(date, built):
+    """what a push would do, as `push -n` shows it, from Jira's worklogs as they are now; without
+    Jira, the worklogs to enter in Tempo"""
+    day, a = built["day"], argparse.Namespace(date=date)
+    blocked = blocker(date, day)
+    if blocked:
+        return {"blocked": blocked}
+    if not jira_rest.available():
+        lines = sync.worklog_lines(a, day)
+        return {"tempo": jira_rest.unavailable(), "entered": bool(day.get("entered")),
+                "plan": tempo_plan(lines)}
+    return {"plan": plan_lines(sync.push_plan(a, day, jira_rest.Client()))}
+
+
+def push_day(date, built, body):
+    """sends the plan the page showed, as `push` does, once it's still the plan: Jira or the day
+    may have changed since. Returns how many worklogs it added, updated or deleted"""
+    day, a = built["day"], argparse.Namespace(date=date)
+    if not jira_rest.available():
+        raise Invalid(jira_rest.unavailable())
+    blocked = blocker(date, day)
+    if blocked:
+        raise Invalid(blocked)
+    client = jira_rest.Client()
+    actions = sync.push_plan(a, day, client)
+    if plan_lines(actions) != body.get("plan"):
+        raise Stale("Jira or the day changed since the plan was shown: look at it again")
+    todo = [x for x in actions if x.action in ("add", "update", "delete")]
+    before = {p["id"]: p for p in day["pushed"]}
+    try:
+        sync.send(date, day, client, actions)
+    except SystemExit as e:  # what Jira accepted is kept: the next plan has the rest
+        done = sum(1 for p in day["pushed"] if before.get(p["id"]) != p) + len(set(before) - {p["id"] for p in day["pushed"]})
+        raise SystemExit(f"{str(e.code).removeprefix('# ')}. {done} of {len(todo)} sent: look at the plan again "
+                         "to send the rest")
+    return len(todo)
+
+
+def entered(date, built, body):
+    """the worklogs you entered in Tempo by hand, without Jira: the day is handed over"""
+    day, a = built["day"], argparse.Namespace(date=date)
+    blocked = blocker(date, day)
+    if blocked:
+        raise Invalid(blocked)
+    lines = sync.worklog_lines(a, day)
+    if tempo_plan(lines) != body.get("plan"):
+        raise Stale("the day changed since the plan was shown: look at it again")
+    day["entered"] = sync.snapshot(lines)
+    store.save_day(date, day, quiet=True)
+    return len(lines)
+
+
 def undo(date, built, body):
     """takes back a break, so that its stretch is asked about again, or a drop, so that its entry
     comes back as it was"""
@@ -428,6 +504,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.send(503, {"error": jira_rest.unavailable()})
                 found = jira_rest.find(jira_rest.Client(), text)  # not under busy(): Jira alone, nothing of the day
                 return self.send(200, {"cards": [{"task": k, "summary": s, "why": "Jira"} for k, s in found.items()]})
+            if url.path == "/api/plan":
+                date = date_of(query)
+                with self.busy():
+                    return self.send(200, plan_view(date, self.day(date)))
             if url.path == "/api/card":
                 date = date_of(query)
                 with self.busy():
@@ -489,7 +569,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment}
+ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
+           "/api/push": push_day, "/api/entered": entered}
 
 
 def server(port):
