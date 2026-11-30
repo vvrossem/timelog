@@ -143,6 +143,7 @@ def cards_view(date, day, rows):
         out.append({"task": task, "summary": known.get(jira.card_of_task(task, model.card_regex()), {}).get("summary", ""),
                     "minutes": sum(r["minutes"] for r in mine), "jira": sum(w.minutes for w in lines),
                     "comment": daily.comment_of(day, task) or "", "default": task not in day["comments"],
+                    "suggested": day.get("defaults", {}).get(task, ""),
                     "rows": [r["id"] for r in mine]})
     return out
 
@@ -231,6 +232,13 @@ def row_view(day, events, numbers):
             "scopes": [what for what, _rule in scopes]}
 
 
+def card_view(day, events, task):
+    """what to write a card's comment from, as `timelog notes` lists it: its PRs and its prompts"""
+    prs, prompts = daily.card_refs(events, task, model.card_regex())
+    said = list(dict.fromkeys(filter(None, (reviewing.gist(p) for p in prompts))))
+    return {"prs": [{"ref": ref, "title": title} for ref, title in prs.items()], "prompts": said[:20]}
+
+
 class Invalid(ValueError):
     pass
 
@@ -295,6 +303,20 @@ def set_entries(date, built, body):
     if scope is not None:
         daily.add_rule({**scopes[scope][1], "card": task})
     return len(numbers)
+
+
+def comment(date, built, body):
+    """the worklog comment of a task, as `set --comment` sets it: one line; empty, the suggested one
+    comes back"""
+    day = built["day"]
+    task, text = body.get("task"), body.get("comment")
+    if not isinstance(text, str) or len(text) > 2000:
+        raise Invalid("a comment of 2000 characters at most")
+    if task not in {e.task for e in day["entries"]}:
+        raise Stale("the day changed since the page read it: refresh")
+    daily.correct(day, {}, set(), comments={task: " ".join(text.split())})
+    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return 1
 
 
 def undo(date, built, body):
@@ -406,6 +428,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.send(503, {"error": jira_rest.unavailable()})
                 found = jira_rest.find(jira_rest.Client(), text)  # not under busy(): Jira alone, nothing of the day
                 return self.send(200, {"cards": [{"task": k, "summary": s, "why": "Jira"} for k, s in found.items()]})
+            if url.path == "/api/card":
+                date = date_of(query)
+                with self.busy():
+                    day, events = self.day(date)["day"], self.day(date)["events"]
+                    task = query.get("task", [""])[0]
+                    if task not in {e.task for e in day["entries"]}:
+                        raise Invalid(f"no {task!r} on {date}")
+                    return self.send(200, card_view(day, events, task))
             if url.path == "/api/row":
                 date = date_of(query)
                 with self.busy():
@@ -459,7 +489,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo}
+ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment}
 
 
 def server(port):

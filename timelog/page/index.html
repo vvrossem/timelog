@@ -109,7 +109,16 @@ td.num, td.min { color: var(--muted); text-align: right; }
 .group-head .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .group-head .time { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-head .time .dim { font-weight: 400; margin-left: 6px; }
-.group .comment { padding: 0 8px 4px; overflow-wrap: anywhere; }
+.group .comment { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 2px 8px 4px; border-radius: 6px;
+  overflow-wrap: anywhere; cursor: text; }
+.group .comment:hover { background: var(--hover); }
+.group .comment.default { color: var(--muted); font-style: italic; }
+.group .comment:focus-visible { outline: 2px solid var(--agent); }
+.group .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
+.group .comment-edit { padding: 2px 8px 6px; }
+.comment-edit textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; resize: vertical; }
+.comment-edit .actions { margin-top: 6px; }
 .group.todo .group-head { cursor: default; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { grid-template-columns: 96px 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
@@ -668,7 +677,7 @@ function drawGroups() {
     head.append(taskChip(g.task, kinds.every((k) => k === "agent") ? "agent" : "work"), el("span", { class: "sum" }, g.summary), time);
     head.addEventListener("click", () => showGroup(g.task));
     block.append(head);
-    if (g.comment) block.append(el("div", { class: "comment" + (g.default ? " default" : "") }, g.comment));
+    block.append(commentLine(g));
     const list = el("ul", { class: "rows" });
     list.append(...g.rows.map(rowOf).filter((r) => shown.has(r.id)).map(rowButton));
     block.append(list);
@@ -1124,6 +1133,102 @@ async function showRow(id) {
   body.append(wrap);
 }
 
+// a card's comment on its block: click it to change it there
+function commentLine(g) {
+  const line = el("button", { class: "comment" + (g.default ? " default" : "") + (g.comment ? "" : " none"), type: "button",
+                              title: g.default ? "Suggested: click to write your own" : "Click to change it" },
+                  g.comment || "add a comment");
+  line.addEventListener("click", () => {
+    const editor = commentEditor(g, () => editor.replaceWith(commentLine(g)));
+    line.replaceWith(editor);
+    editor.querySelector("textarea").focus();
+  });
+  return line;
+}
+
+// the comment Jira gets for a card, one line: Enter saves, Escape gives up (`cancel`, when there's
+// somewhere to go back to); saved empty, the suggestion comes back
+function commentEditor(g, cancel) {
+  const box = el("div", { class: "comment-edit" });
+  const input = el("textarea", { rows: 2, "aria-label": `Comment of ${g.task}`, placeholder: "what you did, as Jira gets it",
+                                 spellcheck: "true" });
+  input.value = g.comment;
+  const error = el("div", { class: "error", role: "alert" });
+  const actions = el("div", { class: "actions" });
+  const save = el("button", { class: "primary", type: "button" }, "Save comment");
+  const buttons = [save];
+  const send = async (text, button) => {
+    const label = button.textContent;
+    buttons.forEach((b) => { b.disabled = true; });
+    button.textContent = "Saving…";
+    error.textContent = "";
+    const done = await post("/api/comment", { task: g.task, comment: text });
+    if (done.error) {
+      error.textContent = done.error;
+      buttons.forEach((b) => { b.disabled = false; });
+      button.textContent = label;
+      return;
+    }
+    if (done.stale) return;
+    saved = { text: `${g.task}: ${text.trim() ? "comment saved" : "the suggested comment back"}`, locate: null };
+    if (!(await load(view.date, true))) return;
+    status("Saved: " + saved.text);
+    showGroup(g.task);
+  };
+  save.addEventListener("click", () => send(input.value, save));
+  actions.append(save);
+  if (!g.default) {
+    const back = el("button", { type: "button", title: "Your comment goes, timelog's suggestion comes back" }, "Use the suggestion");
+    back.addEventListener("click", () => send("", back));
+    buttons.push(back);
+    actions.append(back);
+  }
+  if (cancel) {
+    const no = el("button", { type: "button" }, "Cancel");
+    no.addEventListener("click", cancel);
+    actions.append(no);
+  }
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      send(input.value, save);
+    } else if (ev.key === "Escape" && cancel) {
+      cancel();
+    }
+  });
+  box.append(input, actions, error);
+  return box;
+}
+
+// what to write a card's comment from: its PRs and prompts that day
+async function cardNotes(g, box) {
+  let got;
+  try {
+    got = await getJSON(`/api/card?date=${encodeURIComponent(view.date)}&task=${encodeURIComponent(g.task)}`);
+  } catch (e) {
+    return;  // the comment can be written without them
+  }
+  if (panel.mode !== "group" || panel.task !== g.task || (!got.prs.length && !got.prompts.length)) return;
+  const details = el("details", { class: "glances" });
+  details.open = g.default;
+  details.append(el("summary", {}, [got.prs.length && `${got.prs.length} PR${got.prs.length > 1 ? "s" : ""}`,
+                                     got.prompts.length && `${got.prompts.length} prompt${got.prompts.length > 1 ? "s" : ""}`]
+    .filter(Boolean).join(" and ") + " to write it from"));
+  const list = el("ul", { class: "pieces" });
+  for (const pr of got.prs) {
+    const li = el("li");
+    li.append(el("span", { class: "m" }, "PR"), el("span", { class: "what" }, `${pr.ref} ${pr.title}`));
+    list.append(li);
+  }
+  for (const text of got.prompts) {
+    const li = el("li");
+    li.append(el("span", { class: "m" }, "›"), el("span", { class: "what" }, text));
+    list.append(li);
+  }
+  details.append(list);
+  box.append(details);
+}
+
 // a card: its rows, and another card for all of it
 function showGroup(task) {
   const g = groupOf(task);
@@ -1133,10 +1238,15 @@ function showGroup(task) {
   head.append(taskChip(g.task, "work"), el("span", { class: "dim" }, `${fmt(g.minutes)} logged · Jira gets ${fmt(g.jira)}`));
   body.append(head);
   if (g.summary) body.append(el("p", {}, g.summary));
-  if (g.comment) body.append(el("p", { class: g.default ? "default" : "" }, g.comment));
   const list = el("ul", { class: "rows" });
   list.append(...g.rows.map(rowOf).map(rowButton));
   body.append(list);
+  const comment = el("div", { class: "form" });
+  comment.append(el("h3", { class: "sub" }, "Worklog comment"), commentEditor(g, null));
+  const notes = el("div", { class: "card-notes" });
+  comment.append(notes);
+  body.append(comment);
+  cardNotes(g, notes);
   const entries = entriesOfGroup(g).map((n) => view.entries.find((e) => e.n === n)).filter(Boolean)
     .sort((a, b) => a.start.localeCompare(b.start));
   const wrap = el("div", { class: "form" });
