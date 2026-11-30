@@ -15,6 +15,7 @@ from . import cli
 from . import config
 from . import daily
 from . import jira
+from . import jira_rest
 from . import model
 from . import questions
 from . import reviewing
@@ -33,11 +34,61 @@ def build(date):
         events = sources.day_events(date, model.card_regex())
     with style.working("counting the day"):
         day, gaps, notes = daily.build_day(date, events)
+    fetched, jira_note = ask_jira(date, day)
+    if fetched:  # the suggested comments take the summaries Jira gave
+        daily.fill_comments(day, events, date)
     with style.working("preparing the questions"):
         named = reviewing.named_rows(day, gaps, events)
         rows, labels = reviewing.labelled(day, named)
         asked = reviewing.questions_of(date, day, rows, labels, events)
-    return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked, "named": named}
+    return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked, "named": named,
+            "jira": jira_note}
+
+
+ASKED = set()  # (date, cards) Jira was asked about: a card it doesn't know isn't asked about at each read
+
+
+def ask_jira(date, day):
+    """asks Jira for the day's cards and candidates, as the review does at its start, unless it was
+    asked about them already: (whether it was asked, None or why it couldn't be)"""
+    if not jira_rest.available():
+        return False, jira_rest.unavailable() if jira_rest.FAILED else None  # not set up: the page does without
+    cards = model.card_regex()
+    keys = tuple(sorted({jira.card_of_task(e.task, cards) for e in day["entries"]
+                         if not model.is_unattributed(e.task) and e.task != config.DROP}))
+    if (date, keys) in ASKED or jira.unknown(set(keys), date, cards) == []:
+        return False, None
+    try:
+        with style.working("asking Jira for the day's cards"):
+            answer = jira_rest.fetch(jira_rest.Client(), date, keys, config.TRACKER["review_jql"])
+    except SystemExit as e:
+        return False, str(e.code).removeprefix("# ")
+    ASKED.add((date, keys))
+    jira.save(date, answer)
+    return True, None
+
+
+def offered_cards(date, day):
+    """the cards to pick from, each with its summary and why it's offered: the day's, the ones to
+    review, admin and tooling, then those of the days before, the latest first"""
+    answer, cards = jira.load(date) or {"known": {}, "candidates": {}}, model.card_regex()
+    recent = reviewing.recent_cards(date)
+    out = {}
+
+    def offer(task, why, summary=None):
+        if task and task not in out:
+            known = answer["known"].get(jira.card_of_task(task, cards), {}).get("summary")
+            out[task] = {"task": task, "summary": summary or known or recent.get(task, ("", ""))[1], "why": why}
+    for e in day["entries"]:
+        if not model.is_unattributed(e.task) and e.task != config.DROP:
+            offer(e.task, "this day")
+    for key, summary in answer["candidates"].items():
+        offer(key, "to review", summary)
+    offer(config.TRACKER.get("admin_card"), "admin")
+    offer(config.TRACKER.get("tooling_card"), "tooling")
+    for task, (when, _summary) in recent.items():
+        offer(task, daily.short_date(when))
+    return list(out.values())
 
 
 def kind_of(entry):
@@ -150,7 +201,8 @@ def day_view(date, built):
         "rows": rows,
         "groups": cards_view(date, day, rows),
         "answers": answers_of(day),
-        "cards": sorted(set(reviewing.cards_to_offer(date, day))),
+        "cards": offered_cards(date, day),
+        "jira": built["jira"],
     }
 
 
@@ -346,6 +398,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not n.isdigit() or not 1 <= int(n) <= len(day["entries"]):
                         raise Invalid(f"no entry {n} on {date}")
                     return self.send(200, entry_view(day, events, int(n)))
+            if url.path == "/api/search":
+                text = query.get("q", [""])[0].strip()
+                if not 2 <= len(text) <= 100:
+                    raise Invalid("2 to 100 characters to search")
+                if not jira_rest.available():
+                    return self.send(503, {"error": jira_rest.unavailable()})
+                found = jira_rest.find(jira_rest.Client(), text)  # not under busy(): Jira alone, nothing of the day
+                return self.send(200, {"cards": [{"task": k, "summary": s, "why": "Jira"} for k, s in found.items()]})
             if url.path == "/api/row":
                 date = date_of(query)
                 with self.busy():

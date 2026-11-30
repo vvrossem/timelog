@@ -502,11 +502,35 @@ def summary_of(task, known):
 
 
 def cards_to_offer(date, day):
-    """the day's cards, the ones Jira knows and the candidates, admin and tooling"""
+    """the day's cards, the ones Jira knows and the candidates, admin and tooling, then those of the
+    days before"""
     answer = jira.load(date) or {"known": {}, "candidates": {}}
     return ([e.task for e in day["entries"] if not model.is_unattributed(e.task)]
             + list(answer["known"]) + list(answer["candidates"])
-            + [config.TRACKER.get(k) for k in ("admin_card", "tooling_card") if config.TRACKER.get(k)])
+            + [config.TRACKER.get(k) for k in ("admin_card", "tooling_card") if config.TRACKER.get(k)]
+            + list(recent_cards(date)))
+
+
+RECENT_DAYS = 14
+
+
+def recent_cards(date):
+    """{card: (the last day before `date` it was logged on, the summary Jira gave it then)} over
+    RECENT_DAYS, the latest first; retired cards left out, and the label of a task (`ABC-1: PR
+    review`), which named that day's work"""
+    cards, out = model.card_regex(), {}
+    for back in range(1, RECENT_DAYS + 1):
+        when = (dt.date.fromisoformat(date) - dt.timedelta(days=back)).isoformat()
+        saved = store.load_day(when)
+        if not saved:
+            continue
+        known = (jira.load(when) or {"known": {}})["known"]
+        for e in saved["entries"]:
+            card = jira.card_of_task(e.task, cards)
+            if model.is_unattributed(e.task) or e.task == config.DROP or card in out or card in config.RETIRED_CARDS:
+                continue
+            out[card] = (when, known.get(card, {}).get("summary", ""))
+    return out
 
 
 def completing_cards(date, day):

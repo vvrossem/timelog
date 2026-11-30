@@ -7,8 +7,8 @@ import threading
 
 import pytest
 
-from timelog import model, sources, store, style, web
-from helpers import DATE, at, ev, mine, written_rules
+from timelog import config, jira, jira_rest, model, sources, store, style, web
+from helpers import DATE, FakeJira, at, ev, mine, written_rules
 
 
 def window(hhmm, minutes, title):
@@ -30,6 +30,8 @@ def built(days, monkeypatch):
     """the server builds the day from day_events, with nothing kept from another test"""
     monkeypatch.setattr(sources, "day_events", lambda date, cards: day_events())
     monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web, "ASKED", set())
 
 
 def test_the_day_has_a_lane_per_agent_session_and_flags_what_to_answer(built, days):
@@ -87,6 +89,62 @@ def test_a_row_shows_what_it_holds_and_the_rules_it_can_become(built):
     row = web.row_view(b["day"], b["events"], [2])
     assert row == {"sections": [{"label": "what was open", "lines": [" 20m  libreoffice  Q4 planning.ods"]}],
                    "scopes": ['the libreoffice window "Q4 planning.ods"']}
+
+
+def logged_on(date, task, summary):
+    """a day saved with an hour on `task`, and the summary Jira gave it then"""
+    start = model.at(date, "09:00")
+    store.save_day(date, {"entries": [model.Entry(task, start, start + dt.timedelta(hours=1), "auto", ("me focus",))],
+                          "comments": {}}, quiet=True)
+    jira.save(date, {"known": {task.split(":")[0]: {"summary": summary, "status": "Open"}}, "candidates": {}})
+
+
+def test_the_cards_offered_say_what_they_are_and_why(built, monkeypatch):
+    monkeypatch.setitem(config.TRACKER, "admin_card", "ADM-1")
+    monkeypatch.setattr(config, "RETIRED_CARDS", {"OLD-1"})
+    logged_on("2026-10-19", "XYZ-9: Mon 19.10", "Invoice export")
+    logged_on("2026-10-18", "XYZ-9", "Invoice export")
+    logged_on("2026-10-16", "ADM-1", "Admin")
+    logged_on("2026-10-15", "OLD-1", "Retired")
+    logged_on("2026-10-05", "FAR-1", "Too long ago")
+    jira.save(DATE, {"known": {"ABC-1": {"summary": "Discount on invoice lines"}}, "candidates": {"GHI-3": "Refund rounding"}})
+    offered = web.day_view(DATE, web.build(DATE))["cards"]
+    assert [(c["task"], c["summary"], c["why"]) for c in offered] == [
+        ("ABC-1", "Discount on invoice lines", "this day"), ("DEF-2", "", "this day"),
+        ("GHI-3", "Refund rounding", "to review"), ("ADM-1", "Admin", "admin"), ("XYZ-9", "Invoice export", "Mon 19.10")]
+
+
+def test_reading_the_day_asks_jira_about_its_cards_once(built, monkeypatch):
+    fake = FakeJira({"ABC-1": {"summary": "Discount on invoice lines", "status": {"name": "Open"}}}, [])
+    monkeypatch.setattr(jira_rest, "available", lambda: True)
+    monkeypatch.setattr(jira_rest, "Client", lambda: fake)
+    view = web.day_view(DATE, web.build(DATE))
+    assert [g["summary"] for g in view["groups"]] == ["Discount on invoice lines", ""]  # DEF-2: Jira doesn't know it
+    assert view["groups"][0]["comment"] == "Discount on invoice lines"  # suggested once Jira answered
+    assert view["jira"] is None
+    asked = len(fake.calls)
+    web.build(DATE)
+    assert len(fake.calls) == asked  # not again for a card Jira doesn't know
+
+
+def test_jira_down_is_said_and_the_day_still_shown(built, monkeypatch):
+    def down():
+        raise SystemExit("# Jira can't be reached (timed out) for POST /search/jql")
+    monkeypatch.setattr(jira_rest, "available", lambda: True)
+    monkeypatch.setattr(jira_rest, "Client", down)
+    view = web.day_view(DATE, web.build(DATE))
+    assert view["jira"] == "Jira can't be reached (timed out) for POST /search/jql" and len(view["groups"]) == 2
+
+
+@pytest.mark.parametrize("text, jql", [
+    ("abc-12", "key = ABC-12"),
+    ('invoice "exp', 'summary ~ "invoice*" AND summary ~ "exp*" ORDER BY updated DESC'),
+])
+def test_a_search_asks_jira_for_the_key_or_the_words(text, jql):
+    fake = FakeJira({}, [])
+    assert jira_rest.find(fake, text) == {"GHI-1": "to review"}
+    assert fake.calls[0][2] == {"jql": jql, "fields": ["summary"], "maxResults": 20}
+    assert jira_rest.find(fake, '"*') == {} and len(fake.calls) == 1
 
 
 def test_an_entry_shows_what_it_is_made_of(built):
@@ -234,6 +292,8 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     (f"/api/entry?date={DATE}&n=9", "GET", None, None, 400),
     (f"/api/row?date={DATE}&n=1,9", "GET", None, None, 400),
     (f"/api/row?date={DATE}&n=", "GET", None, None, 400),
+    ("/api/search?q=a", "GET", None, None, 400),
+    ("/api/search?q=invoice", "GET", None, None, 503),  # Jira isn't set up
     ("/nope", "GET", None, None, 404),
     ("/api/day", "GET", "evil.example:5610", None, 403),
     ("/api/answer", "POST", None, {"Origin": "https://evil.example"}, 403),
@@ -297,3 +357,10 @@ def test_activitywatch_down_is_said_on_the_page(days, monkeypatch):
         httpd.shutdown()
         httpd.server_close()
     assert status == 503 and json.loads(body)["error"].startswith("ActivityWatch doesn't answer")
+
+
+def test_the_server_searches_jira(server, monkeypatch):
+    monkeypatch.setattr(jira_rest, "available", lambda: True)
+    monkeypatch.setattr(jira_rest, "Client", lambda: FakeJira({}, []))
+    status, _kind, body = call(server, "/api/search?q=refund")
+    assert (status, json.loads(body)) == (200, {"cards": [{"task": "GHI-1", "summary": "to review", "why": "Jira"}]})

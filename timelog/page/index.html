@@ -153,7 +153,17 @@ td.num, td.min { color: var(--muted); text-align: right; }
 .option .why { grid-column: 2; font-size: 12px; color: var(--muted); }
 .option .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .option[aria-pressed="true"] { border-color: var(--todo); box-shadow: inset 0 0 0 1px var(--todo); }
-.answer-row { display: flex; gap: 6px; margin: 8px 0; }
+.answer-row { display: flex; gap: 6px; margin: 8px 0; position: relative; }
+.picks { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 6px;
+  max-height: 260px; overflow-y: auto; background: var(--surface); position: absolute; left: 0; right: 0;
+  top: calc(100% + 4px); z-index: 5; box-shadow: 0 6px 18px rgb(0 0 0 / .14); }
+.picks[hidden] { display: none; }
+.picks li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+  padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.picks li:hover, .picks li[aria-selected="true"] { background: var(--hover); }
+.picks li[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--agent); }
+.picks .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.picks .why { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .answer-row input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 .scopes { margin: 8px 0; display: grid; gap: 4px; font-size: 13px; }
@@ -248,7 +258,6 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
     </aside>
   </div>
 </main>
-<datalist id="cards"></datalist>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -384,7 +393,7 @@ function render() {
   $("pushed").hidden = !view.pushed;
   $("next").disabled = view.date >= view.today;
   $("date").max = view.today;
-  $("cards").replaceChildren(...view.cards.map((card) => el("option", { value: card })));
+  if (view.jira) status("Jira wasn't asked about the day's cards: " + view.jira, true);
   drawChart();
   drawAsked();
   drawGroups();
@@ -732,17 +741,103 @@ function openRow(r) {
   else showRow(r.id);
 }
 
+const KEY = /^[A-Z][A-Z0-9]*-\d+$/i;
+let pickers = 0;
+
+// the card field's list: the cards offered that have each word typed in their key or summary, then
+// Jira's when it finds more; arrows and Enter pick one, a key typed whole is taken as it is
+function cardPicker(input) {
+  const list = el("ul", { class: "picks", role: "listbox", id: `picks-${++pickers}`, "aria-label": "Cards" });
+  list.hidden = true;
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  let shown = [], active = -1, found = [], asked = "", timer = null;
+  const matches = (c, words) => words.every((w) => `${c.task} ${c.summary}`.toLowerCase().includes(w));
+  const draw = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const offered = view.cards.filter((c) => matches(c, words)).slice(0, 8);
+    shown = [...offered, ...found.filter((c) => !offered.some((o) => o.task === c.task)).slice(0, 8)];
+    active = Math.min(active, shown.length - 1);
+    list.replaceChildren(...shown.map((c, i) => {
+      const li = el("li", { role: "option", id: `${list.id}-${i}`, "aria-selected": String(i === active) });
+      li.append(el("strong", {}, c.task), el("span", { class: "sum" }, c.summary), el("span", { class: "why" }, c.why));
+      li.addEventListener("mousedown", (ev) => ev.preventDefault());  // the field keeps the focus
+      li.addEventListener("click", () => pick(c));
+      return li;
+    }));
+    list.hidden = !shown.length || document.activeElement !== input;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+    if (active >= 0 && !list.hidden) input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+    list.children[active]?.scrollIntoView({ block: "nearest" });
+  };
+  const pick = (c) => {
+    input.value = c.task;
+    found = [];
+    active = -1;
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.dispatchEvent(new Event("picked"));
+  };
+  const search = () => {
+    clearTimeout(timer);
+    const text = input.value.trim();
+    if (text.length < 3 || text === asked) return;
+    timer = setTimeout(async () => {
+      asked = text;
+      try {
+        const got = await getJSON("/api/search?q=" + encodeURIComponent(text));
+        if (input.value.trim() !== text) return;
+        found = got.cards;
+        draw();
+      } catch (e) {
+        found = [];  // no Jira, or it failed: the cards offered are enough
+      }
+    }, 300);
+  };
+  input.addEventListener("input", () => {
+    found = found.filter((c) => matches(c, input.value.toLowerCase().split(/\s+/).filter(Boolean)));
+    active = input.value.trim() && !KEY.test(input.value.trim()) ? 0 : -1;
+    draw();
+    search();
+  });
+  input.addEventListener("click", draw);  // not on focus: a question focuses it, the list would cover its buttons
+  input.addEventListener("blur", () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (!shown.length) return;
+      active = ev.key === "ArrowDown" ? (active + 1) % shown.length : (active <= 0 ? shown.length : active) - 1;
+      list.hidden = false;
+      draw();
+    } else if (ev.key === "Enter" && !list.hidden && active >= 0) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();  // picks it: the next Enter saves
+      pick(shown[active]);
+    } else if (ev.key === "Escape" && !list.hidden) {
+      ev.stopPropagation();
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }
+  });
+  return list;
+}
+
 // a card field with suggestions, the scopes of a rule, and the buttons: send(task, scope, button)
 function answerForm({ options = [], scopes = [], drop, initial = "", give = "Give it this card", send, more = [] }) {
   const form = el("div");
-  const input = el("input", { type: "text", list: "cards", placeholder: "a card, e.g. ABC-1", "aria-label": "Card",
+  const input = el("input", { type: "text", placeholder: "a card, or words of its summary", "aria-label": "Card",
                               autocomplete: "off", spellcheck: "false" });
+  const picks = cardPicker(input);
   input.value = initial;
   if (options.length) {
     const box = el("div", { class: "options" });
     for (const o of options) {
       const button = el("button", { class: "option", type: "button", "aria-pressed": "false" });
-      button.append(el("strong", {}, o.task), el("span", { class: "sum" }, o.summary), el("span", { class: "why" }, o.why));
+      const summary = o.summary || view.cards.find((c) => c.task === o.task)?.summary || "";  // Jira not asked that day
+      button.append(el("strong", {}, o.task), el("span", { class: "sum" }, summary), el("span", { class: "why" }, o.why));
       button.addEventListener("click", () => {
         input.value = o.task;
         for (const other of box.children) other.setAttribute("aria-pressed", String(other === button));
@@ -754,7 +849,7 @@ function answerForm({ options = [], scopes = [], drop, initial = "", give = "Giv
     form.append(box);
   }
   const row = el("div", { class: "answer-row" });
-  row.append(input);
+  row.append(input, picks);  // over what follows: the buttons don't move when it closes
   form.append(row);
   let group = null;
   if (scopes.length) {
