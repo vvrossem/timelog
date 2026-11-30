@@ -3,10 +3,12 @@ about what has no card as the terminal review does, on a page served from this m
 import argparse
 import contextlib
 import datetime as dt
+import glob
 import http.server
 import importlib.resources
 import io
 import json
+import os
 import threading
 import time
 import urllib.parse
@@ -238,6 +240,25 @@ def card_view(day, events, task):
     prs, prompts = daily.card_refs(events, task, model.card_regex())
     said = list(dict.fromkeys(filter(None, (reviewing.gist(p) for p in prompts))))
     return {"prs": [{"ref": ref, "title": title} for ref, title in prs.items()], "prompts": said[:20]}
+
+
+PENDING = {}  # {"for": (today, the day files' last change), "days": [...]}: building two weeks takes seconds
+PENDING_LOCK = threading.Lock()
+
+
+def pending_view(today=None):
+    """the days before today not handed over, or with work after their push, the oldest first, as
+    `timelog` offers them first; found again once a day file changed, from the page or the terminal"""
+    today = today or dt.date.today()
+    changed = max((os.path.getmtime(p) for p in glob.glob(f"{config.DAY_DIR}/*.json")), default=0)
+    with PENDING_LOCK:
+        if PENDING.get("for") != (today.isoformat(), changed):
+            days = reviewing.pending_days(today)
+            PENDING.update({"for": (today.isoformat(), changed), "days": [
+                {"date": date, "label": daily.short_date(date), "logged": daily.logged(day) // dt.timedelta(minutes=1),
+                 "late": sum((b - a for a, b in late), dt.timedelta()) // dt.timedelta(minutes=1) if late else None}
+                for date, day, late in days]})
+        return PENDING["days"]
 
 
 class Invalid(ValueError):
@@ -479,6 +500,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if url.path == "/":
                 return self.send(200, importlib.resources.files("timelog").joinpath("page/index.html").read_bytes(),
                                  "text/html")
+            if url.path == "/api/pending":  # not under busy(): the day can be read meanwhile
+                return self.send(200, {"days": pending_view()})
             if url.path == "/api/progress":
                 started = Handler.started
                 return self.send(200, {"busy": started is not None, "doing": style.doing(Handler.worker),
