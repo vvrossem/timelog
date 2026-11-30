@@ -195,7 +195,7 @@ the lines to type into Tempo.
 | `timelog` | the questions above, then the comments, then the push |
 | `/timelog` in Claude Code | the same, as a conversation |
 | `timelog summary` | how long you've worked so far, per card, without questions |
-| `timelog serve` | the day in your browser: its lanes and cards, the same questions to answer, a card to give any stretch, and the comments |
+| `timelog serve` | the same in your browser: the questions, a card for any stretch, the comments, then the push |
 | `timelog friday`, `timelog 14.11.26` | another day (`timelog --help` lists the date forms) |
 
 Run it as often as you like: it keeps what you've already answered. Missed days come first, the

@@ -99,6 +99,22 @@ td.num, td.min { color: var(--muted); text-align: right; }
 .totals { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 14px; margin-top: 12px; }
 .totals .t { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 .notes { margin: 0; padding-left: 18px; }
+header button.primary { margin-left: 4px; }
+
+/* the push */
+.plan-head { font-weight: 600; }
+.plan { list-style: none; margin: 0 0 8px; padding: 0; }
+.plan li { display: grid; grid-template-columns: 14px 64px 84px 40px minmax(0, 1fr); gap: 2px 8px; padding: 5px 0;
+  border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; align-items: baseline; }
+.plan .what { grid-column: 1 / -1; padding-left: 22px; overflow-wrap: anywhere; }
+.plan .sign { font-weight: 700; text-align: center; }
+.plan .verb { color: var(--muted); font-size: 12px; }
+.plan .m { text-align: right; }
+.plan .add .sign, .plan .enter .sign { color: var(--ok); }
+.plan .update .sign { color: var(--todo); }
+.plan .delete .sign { color: var(--bad); }
+.plan .keep, .plan .foreign { opacity: .6; }
+.plan .foreign .sign { color: var(--call); }
 
 /* cards */
 .group { border-top: 1px solid var(--border); padding: 8px 0; }
@@ -201,6 +217,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
     <h1><span class="app">timelog</span><span id="day-label"></span></h1>
     <span id="pushed" class="badge" hidden>handed over</span>
     <button id="todo-badge" class="badge todo" hidden></button>
+    <button id="push-open" class="primary" hidden>Send to Jira…</button>
     <div class="nav">
       <button id="prev" title="The day before" aria-label="The day before">‹</button>
       <input id="date" type="date" aria-label="Day">
@@ -259,6 +276,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
           </table>
         </div>
         <div class="totals" id="totals"></div>
+        <div class="actions"><button id="push-open-2" class="primary" hidden>Send to Jira…</button></div>
       </section>
     </div>
     <aside class="card" id="detail">
@@ -608,6 +626,10 @@ function drawAsked() {
   $("asked-card").hidden = n === 0 && done === 0;
   $("asked-count").textContent = String(n);
   $("todo-badge").hidden = n === 0;
+  for (const id of ["push-open", "push-open-2"]) {
+    $(id).hidden = !view.worklogs.length;
+    $(id).textContent = view.pushed ? "Jira…" : "Send to Jira…";
+  }
   $("todo-badge").textContent = `${n} to answer`;
   $("asked").replaceChildren(...view.questions.map((q) => {
     const button = el("button", { "data-q": q.id });
@@ -728,6 +750,113 @@ function panelStart(title, mode) {
     body.append(banner);
   }
   return body;
+}
+
+const SIGNS = { add: "+", update: "~", delete: "−", keep: "=", foreign: "!", enter: "+" };
+const VERBS = { add: "add", update: "update", delete: "delete", keep: "as is", foreign: "not timelog's", enter: "enter" };
+
+function planLine(p) {
+  const li = el("li", { class: p.action });
+  const end = new Date(Date.parse(p.start) + p.minutes * 60000).toISOString();
+  const what = el("span", { class: "what" });
+  what.append(taskChip(p.card, "work"), el("span", { class: "dim" }, p.comment ? " " + p.comment : " (no comment)"));
+  li.append(el("span", { class: "sign", title: VERBS[p.action] }, SIGNS[p.action]),
+            el("span", { class: "verb" }, VERBS[p.action]), el("span", { class: "when" }, `${hhmm(p.start)}-${hhmm(end)}`),
+            el("span", { class: "m" }, fmt(p.minutes)), what);
+  return li;
+}
+
+// what a push would do, read from Jira as it is now, and one button to do it; without Jira, what
+// to enter in Tempo
+async function showPlan() {
+  const body = panelStart("Jira", { mode: "plan" });
+  const loading = el("p", { class: "dim" }, "Reading Jira's worklogs of the day…");
+  body.append(loading);
+  let got;
+  startBusy("Reading Jira's worklogs");
+  try {
+    got = await getJSON(`/api/plan?date=${encodeURIComponent(view.date)}`);
+  } catch (e) {
+    loading.textContent = e.message;
+    loading.className = "error";
+    return;
+  } finally {
+    stopBusy();
+  }
+  if (panel.mode !== "plan") return;
+  loading.remove();
+  if (got.blocked) {
+    body.append(el("p", {}, "Nothing can be sent yet: " + got.blocked + "."));
+    if (view.questions.length) {
+      const go = el("button", { class: "primary", type: "button" }, `Answer the ${view.questions.length} left`);
+      go.addEventListener("click", () => showQuestion(view.questions[0].id));
+      body.append(go);
+    }
+    return;
+  }
+  const plan = got.plan;
+  const changes = plan.filter((p) => ["add", "update", "delete"].includes(p.action));
+  const held = plan.filter((p) => ["add", "update", "keep", "enter"].includes(p.action)).reduce((sum, p) => sum + p.minutes, 0);
+  const counts = Object.keys(VERBS).map((a) => [a, plan.filter((p) => p.action === a).length]).filter(([, n]) => n);
+  body.append(el("p", { class: "plan-head" }, `${counts.map(([a, n]) => `${VERBS[a]} ${n}`).join(" · ")} → ${fmt(held)} in Jira`));
+  const list = el("ul", { class: "plan" });
+  list.append(...plan.map(planLine));
+  body.append(list);
+  if (plan.some((p) => p.action === "foreign")) {
+    body.append(el("p", { class: "dim" }, "! worklogs of yours that day timelog didn't make: left as they are."));
+  }
+  const error = el("div", { class: "error", role: "alert" });
+  const actions = el("div", { class: "actions" });
+  if (got.tempo !== undefined) {
+    body.append(el("p", { class: "dim" }, `Jira can't be reached from here (${got.tempo}): enter these worklogs in Tempo.`));
+    if (got.entered) {
+      body.append(el("p", {}, "✓ You said you entered them."));
+      return;
+    }
+    const done = el("button", { class: "primary", type: "button" }, "I entered them in Tempo");
+    done.addEventListener("click", async () => {
+      done.disabled = true;
+      const res = await post("/api/entered", { plan });
+      if (res.stale) return showPlan();
+      if (res.error) {
+        error.textContent = res.error;
+        done.disabled = false;
+        return;
+      }
+      saved = { text: "entered in Tempo: the day is handed over", locate: null };
+      if (await load(view.date, true)) showPlan();
+    });
+    actions.append(done);
+    body.append(actions, error);
+    return;
+  }
+  if (!changes.length) {
+    body.append(el("p", {}, "✓ Jira already has these worklogs."));
+    return;
+  }
+  const send = el("button", { class: "primary", type: "button" },
+                  `Send ${changes.length} change${changes.length > 1 ? "s" : ""} to Jira`);
+  const again = el("button", { type: "button" }, "Read Jira again");
+  again.addEventListener("click", () => showPlan());
+  send.addEventListener("click", async () => {
+    send.disabled = again.disabled = true;
+    send.textContent = "Sending…";
+    error.textContent = "";
+    const res = await post("/api/push", { plan });
+    if (res.stale) return showPlan();
+    if (res.error) {
+      error.textContent = res.error;
+      again.disabled = false;
+      send.textContent = "Sent in part";
+      return;
+    }
+    saved = { text: `sent to Jira: ${res.body.changed} worklog${res.body.changed > 1 ? "s" : ""} added, updated or deleted`, locate: null };
+    if (!(await load(view.date, true))) return;
+    status("Saved: " + saved.text);
+    showPlan();
+  });
+  actions.append(send, again);
+  body.append(actions, error);
 }
 
 function showNothing() {
@@ -1346,6 +1475,8 @@ $("today").addEventListener("click", () => load(isoDate(new Date())));
 $("reload").addEventListener("click", () => load($("date").value, true));
 $("date").addEventListener("change", () => $("date").value && load($("date").value));
 $("zoom-out").addEventListener("click", () => setZoom(null));
+$("push-open").addEventListener("click", () => view && showPlan());
+$("push-open-2").addEventListener("click", () => view && showPlan());
 $("todo-badge").addEventListener("click", () => view && view.questions.length && showQuestion(view.questions[0].id));
 let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => view && drawChart(), 100); });
