@@ -145,6 +145,12 @@ header button.primary { margin-left: 4px; }
 .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-head:hover, .row:hover, .group-head.selected, .row.selected { background: var(--hover); }
 .group-head.selected, .row.selected { box-shadow: inset 3px 0 0 var(--select); }
+.row.picked { background: var(--hover); box-shadow: inset 3px 0 0 var(--agent); font-weight: 600; }
+.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.card-head h2 { margin: 0; }
+.card-head button { margin-left: auto; }
+.select-toggle[aria-pressed=true] { background: var(--select); color: var(--bg); border-color: var(--select); }
+.selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
 #detail .row { grid-template-columns: 96px minmax(0, 1fr) 44px; }
@@ -268,7 +274,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
         </div>
       </section>
       <section class="card">
-        <h2>Cards<span class="count" id="groups-count"></span></h2>
+        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button id="select-toggle" class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
         <div id="groups"></div>
         <div id="no-groups" class="empty" hidden></div>
       </section>
@@ -303,7 +309,9 @@ const MIN_ZOOM = 10 * 60000;
 let view = null;
 let zoom = null;  // {start, end} in ms, or the whole day
 const focus = new Set();  // the categories highlighted; none: all of them
-let panel = { mode: "none" };  // what the panel shows: none, entry {n}, row {id}, group {task}, question {id}, answered {i}
+let panel = { mode: "none" };  // what the panel shows: none, entry {n}, row {id}, group {task}, question {id}, answered {i}, selection
+let selecting = false;  // the rows are picked, not opened
+const picked = new Set();  // the ids of the rows picked
 let saved = null;  // {text, locate}: the last change, shown on top of the panel
 
 // --- helpers -------------------------------------------------------------------------------------
@@ -419,6 +427,7 @@ async function load(date, keep = false) {
     saved = null;
   }
   panel = { mode: "none" };
+  picked.clear();
   render();
   return true;
 }
@@ -673,10 +682,70 @@ function rowButton(r) {
                 el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
                 el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
                 el("span", { class: "m" }, fmt(r.minutes)));
-  button.addEventListener("click", () => openRow(r));
+  if (selecting) {
+    button.setAttribute("aria-pressed", String(picked.has(r.id)));
+    button.classList.toggle("picked", picked.has(r.id));
+  }
+  button.addEventListener("click", () => (selecting ? togglePick(r.id) : openRow(r)));
   const li = el("li");
   li.append(button);
   return li;
+}
+
+// the rows picked, to give them one card whatever they hold
+function togglePick(id) {
+  if (picked.has(id)) picked.delete(id);
+  else picked.add(id);
+  showSelection();
+}
+
+function setSelecting(on) {
+  selecting = on;
+  picked.clear();
+  const toggle = $("select-toggle");
+  toggle.setAttribute("aria-pressed", String(on));
+  toggle.textContent = on ? "Done selecting" : "Select rows";
+  drawGroups();
+  showNothing();
+}
+
+function showSelection() {
+  const rows = [...picked].map(rowOf).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start));
+  const body = panelStart("Selection", { mode: "selection" });
+  for (const node of document.querySelectorAll("[data-row]")) {
+    const on = picked.has(Number(node.dataset.row));
+    node.classList.toggle("picked", on);
+    node.setAttribute("aria-pressed", String(on));
+  }
+  const tools = el("div", { class: "selection-tools" });
+  const without = el("button", { type: "button", title: "Every row of this stretch that has no card" }, "Pick all without a card");
+  without.addEventListener("click", () => {
+    for (const r of view.rows.filter(listed).filter((r) => r.kind === "todo")) picked.add(r.id);
+    showSelection();
+  });
+  tools.append(without);
+  if (rows.length) {
+    const clear = el("button", { type: "button" }, "Clear");
+    clear.addEventListener("click", () => { picked.clear(); showSelection(); });
+    tools.append(clear);
+  }
+  if (!rows.length) {
+    body.append(el("p", { class: "dim" }, "Click rows to pick them, in any card or without one. Then give them all one card."), tools);
+    return;
+  }
+  const head = el("div", { class: "detail-head" });
+  head.append(el("strong", {}, rows.length === 1 ? "1 row" : rows.length + " rows"),
+              el("span", { class: "dim" }, fmt(rows.reduce((sum, r) => sum + r.minutes, 0))));
+  body.append(head, tools);
+  const list = el("ul", { class: "rows" });
+  list.append(...rows.map(rowButton));
+  body.append(list);
+  const numbers = new Set(rows.flatMap((r) => r.entries));
+  const entries = view.entries.filter((e) => numbers.has(e.n)).sort((a, b) => a.start.localeCompare(b.start));
+  const wrap = el("div", { class: "form" });
+  wrap.append(el("h3", { class: "sub" }, "One card for all of them"));
+  wrap.append(editForm(entries, [], "", () => false, "Drop them").form);
+  body.append(wrap);
 }
 
 // a card's block: its key, Jira summary, time and comment, then its rows; the rows without a card first
@@ -901,6 +970,7 @@ function drawPending() {
 }
 
 function showNothing() {
+  if (selecting && view) return showSelection();
   const body = panelStart("Entry", { mode: "none" });
   const text = view.questions.length
     ? "Click a stretch to answer in the list or on the chart, or a card or one of its rows to change its card."
@@ -1510,6 +1580,7 @@ for (const button of document.querySelectorAll(".filter")) {
   });
 }
 $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); });
+$("select-toggle").addEventListener("click", () => view && setSelecting(!selecting));
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
 $("today").addEventListener("click", () => load(isoDate(new Date())));
