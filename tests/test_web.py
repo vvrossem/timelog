@@ -39,6 +39,7 @@ def test_the_day_has_a_lane_per_agent_session_and_flags_what_to_answer(built, da
     assert view["lanes"] == ["you", "agent s1"]
     assert [(e["n"], e["task"], e["lane"], e["kind"]) for e in view["entries"]] == [
         (1, "ABC-1", "agent s1", "agent"), (2, "?", "you", "todo"), (3, "DEF-2", "you", "work"), (4, "?", "you", "todo")]
+    assert [e["source"] for e in view["entries"]] == ["auto"] * 4
     assert view["away"] == [{"start": at("10:50").isoformat(), "end": at("11:10").isoformat()}]
     assert [g["question"] for g in view["gaps"]] == [0, 2]  # the stretches with nothing active, to answer
     # the worklogs total is the list's: the `?` entries have none
@@ -79,9 +80,12 @@ def test_your_entries_of_a_card_close_together_are_one_row(days, monkeypatch):
 
 def test_a_row_you_added_says_so(built):
     answer("09:30", "ABC-1")  # the stretch with nothing active becomes an entry you added
-    rows = web.day_view(DATE, web.build(DATE))["rows"]
+    view = web.day_view(DATE, web.build(DATE))
+    rows = view["rows"]
     assert [(r["start"][11:16], r["task"], r["name"]) for r in rows if r["lane"] == "you"][:1] == [
         ("09:30", "ABC-1", "added by you")]
+    added = next(e for e in view["entries"] if e["start"][11:16] == "09:30")
+    assert added["source"] == "manual"
 
 
 def test_a_row_shows_what_it_holds_and_the_rules_it_can_become(built):
