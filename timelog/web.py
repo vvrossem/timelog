@@ -291,6 +291,27 @@ def answer(date, built, body):
     return len(answered)
 
 
+def answer_many(date, built, body):
+    """gives one card, or `-` (a break for a stretch with nothing active, else dropped), to several
+    questions at once: `questions` lists their `question` number and `start`, as /api/answer reads them.
+    No rule is made of it. Returns how many questions it answered"""
+    asked = built["asked"]
+    items = body.get("questions")
+    if not isinstance(items, list) or not items:
+        raise Invalid("no question")
+    task = card_of(body)
+    seen, answered = set(), []
+    for item in items:
+        i = item.get("question") if isinstance(item, dict) else None
+        if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
+            raise Stale("the day changed since the page read it: refresh")
+        if i not in seen:
+            seen.add(i)
+            answered.append((asked[i][0], task))
+    reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
+    return len(answered)
+
+
 def card_of(body):
     task = questions.task_of(str(body.get("task", "")).strip())
     if task is None:
@@ -592,7 +613,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
+ACTIONS = {"/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 

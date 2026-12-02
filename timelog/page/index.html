@@ -150,6 +150,7 @@ header button.primary { margin-left: 4px; }
 .card-head h2 { margin: 0; }
 .card-head button { margin-left: auto; }
 .select-toggle[aria-pressed=true] { background: var(--select); color: var(--bg); border-color: var(--select); }
+.asked li button.picked { background: var(--hover); box-shadow: inset 3px 0 0 var(--agent); font-weight: 600; }
 .selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
@@ -266,7 +267,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
   <div class="cols">
     <div>
       <section class="card" id="asked-card" hidden>
-        <h2>To answer<span class="count" id="asked-count"></span></h2>
+        <div class="card-head"><h2>To answer<span class="count" id="asked-count"></span></h2><button class="select-toggle" type="button" aria-pressed="false" title="Pick several stretches and give them one card">Select</button></div>
         <ul class="asked" id="asked"></ul>
         <div id="answered-wrap" hidden>
           <h3 class="sub">Answered<span class="count" id="answered-count"></span></h3>
@@ -274,7 +275,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
         </div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button id="select-toggle" class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
+        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
         <div id="groups"></div>
         <div id="no-groups" class="empty" hidden></div>
       </section>
@@ -312,6 +313,7 @@ const focus = new Set();  // the categories highlighted; none: all of them
 let panel = { mode: "none" };  // what the panel shows: none, entry {n}, row {id}, group {task}, question {id}, answered {i}, selection
 let selecting = false;  // the rows are picked, not opened
 const picked = new Set();  // the ids of the rows picked
+const pickedQ = new Set();  // the ids of the questions picked: never along with rows
 let saved = null;  // {text, locate}: the last change, shown on top of the panel
 
 // --- helpers -------------------------------------------------------------------------------------
@@ -428,6 +430,7 @@ async function load(date, keep = false) {
   }
   panel = { mode: "none" };
   picked.clear();
+  pickedQ.clear();
   render();
   return true;
 }
@@ -652,7 +655,11 @@ function drawAsked() {
     button.append(el("span", { class: "when" }, `${hhmm(q.start)}-${hhmm(q.end)}`),
                   el("span", { class: "name" }, q.name ? `${q.kind} · ${q.name}` : q.kind),
                   el("span", { class: "dim" }, q.span.split(" · ")[1] || ""));
-    button.addEventListener("click", () => showQuestion(q.id));
+    if (selecting) {
+      button.setAttribute("aria-pressed", String(pickedQ.has(q.id)));
+      button.classList.toggle("picked", pickedQ.has(q.id));
+    }
+    button.addEventListener("click", () => (selecting ? togglePickQ(q.id) : showQuestion(q.id)));
     const li = el("li");
     li.append(button);
     return li;
@@ -694,29 +701,100 @@ function rowButton(r) {
 
 // the rows picked, to give them one card whatever they hold
 function togglePick(id) {
+  pickedQ.clear();
   if (picked.has(id)) picked.delete(id);
   else picked.add(id);
+  showSelection();
+}
+
+function togglePickQ(id) {
+  picked.clear();
+  if (pickedQ.has(id)) pickedQ.delete(id);
+  else pickedQ.add(id);
   showSelection();
 }
 
 function setSelecting(on) {
   selecting = on;
   picked.clear();
-  const toggle = $("select-toggle");
-  toggle.setAttribute("aria-pressed", String(on));
-  toggle.textContent = on ? "Done selecting" : "Select rows";
+  pickedQ.clear();
+  for (const toggle of document.querySelectorAll(".select-toggle")) {
+    toggle.setAttribute("aria-pressed", String(on));
+    toggle.textContent = on ? "Done selecting" : toggle.closest("#asked-card") ? "Select" : "Select rows";
+  }
+  drawAsked();
   drawGroups();
   showNothing();
 }
 
-function showSelection() {
-  const rows = [...picked].map(rowOf).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start));
-  const body = panelStart("Selection", { mode: "selection" });
+// what is picked, shown as such on the rows and the questions
+function markPicks() {
   for (const node of document.querySelectorAll("[data-row]")) {
     const on = picked.has(Number(node.dataset.row));
     node.classList.toggle("picked", on);
     node.setAttribute("aria-pressed", String(on));
   }
+  for (const node of document.querySelectorAll("[data-q]")) {
+    const on = pickedQ.has(Number(node.dataset.q));
+    node.classList.toggle("picked", on);
+    node.setAttribute("aria-pressed", String(on));
+  }
+}
+
+// the stretches of the To answer list picked, one card for all of them
+function showQuestionSelection() {
+  const asked = [...pickedQ].map((id) => view.questions.find((q) => q.id === id)).filter(Boolean)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const body = panelStart("Selection", { mode: "selection" });
+  markPicks();
+  const head = el("div", { class: "detail-head" });
+  head.append(el("strong", {}, asked.length === 1 ? "1 stretch" : asked.length + " stretches"),
+              el("span", { class: "dim" }, "to answer"));
+  const tools = el("div", { class: "selection-tools" });
+  const all = el("button", { type: "button" }, "Pick all to answer");
+  all.addEventListener("click", () => {
+    for (const q of view.questions) pickedQ.add(q.id);
+    showSelection();
+  });
+  const clear = el("button", { type: "button" }, "Clear");
+  clear.addEventListener("click", () => { pickedQ.clear(); showSelection(); });
+  tools.append(all, clear);
+  body.append(head, tools);
+  const list = el("ul", { class: "pieces" });
+  for (const q of asked) {
+    const li = el("li");
+    li.append(el("span", { class: "m" }, q.span.split(" · ")[1] || ""),
+              el("span", { class: "what" }, `${hhmm(q.start)}-${hhmm(q.end)} ${q.name ? q.kind + " · " + q.name : q.kind}`));
+    list.append(li);
+  }
+  body.append(list);
+  const options = [];
+  for (const q of asked) for (const o of q.options) if (!options.some((x) => x.task === o.task)) options.push(o);
+  const wrap = el("div", { class: "form" });
+  wrap.append(el("h3", { class: "sub" }, "One card for all of them"));
+  wrap.append(answerForm({
+    options: options.slice(0, 6), give: "Give them this card",
+    drop: { label: "Drop them", title: "No card: a break for the stretches with nothing active, no worklog for the others" },
+    send: async (task) => {
+      const done = await post("/api/answer-many", { questions: asked.map((q) => ({ question: q.id, start: q.start })), task });
+      if (done.error) return done.error;
+      if (done.stale) return null;
+      const what = task === "-" ? "dropped" : task.toUpperCase();
+      saved = { text: `${done.body.changed} stretches: ${what}`, locate: () => null };
+      if (!(await load(view.date, true))) return null;
+      status("Saved: " + saved.text);
+      showNothing();
+      return null;
+    },
+  }).form);
+  body.append(wrap);
+}
+
+function showSelection() {
+  if (pickedQ.size) return showQuestionSelection();
+  const rows = [...picked].map(rowOf).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start));
+  const body = panelStart("Selection", { mode: "selection" });
+  markPicks();
   const tools = el("div", { class: "selection-tools" });
   const without = el("button", { type: "button", title: "Every row of this stretch that has no card" }, "Pick all without a card");
   without.addEventListener("click", () => {
@@ -730,7 +808,7 @@ function showSelection() {
     tools.append(clear);
   }
   if (!rows.length) {
-    body.append(el("p", { class: "dim" }, "Click rows to pick them, in any card or without one. Then give them all one card."), tools);
+    body.append(el("p", { class: "dim" }, "Click rows of the cards, or stretches to answer, to pick them. Then give them all one card."), tools);
     return;
   }
   const head = el("div", { class: "detail-head" });
@@ -1580,7 +1658,7 @@ for (const button of document.querySelectorAll(".filter")) {
   });
 }
 $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); });
-$("select-toggle").addEventListener("click", () => view && setSelecting(!selecting));
+for (const toggle of document.querySelectorAll(".select-toggle")) toggle.addEventListener("click", () => view && setSelecting(!selecting));
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
 $("today").addEventListener("click", () => load(isoDate(new Date())));
