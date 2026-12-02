@@ -81,6 +81,12 @@ button.badge.todo { color: var(--text); border-color: var(--todo); background: c
 .chart rect.selected { stroke: var(--select); stroke-width: 2; }
 .chart rect.gapmark.selected { stroke: var(--todo); stroke-width: 2.5; stroke-dasharray: none; }
 .chart .faded { opacity: .15; }
+.chart-tooltip { position: fixed; z-index: 20; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .18);
+  font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
+.chart-tooltip[hidden] { display: none; }
+.chart-tooltip strong { display: block; font-size: 13px; margin-bottom: 2px; }
+.chart-tooltip .dim { display: block; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .filter { font-size: 12px; padding: 2px 10px; border-radius: 99px; display: inline-flex; align-items: center; gap: 6px; }
@@ -293,7 +299,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
       <div class="zoom"><span id="range"></span><button id="zoom-out" disabled>Whole day</button></div>
     </div>
     <div class="chart" id="chart"></div>
-    <p class="hint">Drag across the chart to zoom in, double-click it for the whole day. Click categories to highlight them.</p>
+    <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it to inspect or change its card. Click categories to highlight them.</p>
   </section>
 
   <div class="cols">
@@ -337,6 +343,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
     </aside>
   </div>
 </main>
+<div id="chart-tooltip" class="chart-tooltip" role="tooltip" hidden></div>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -571,12 +578,52 @@ function ticks(start, end, inner) {
 }
 
 function setZoom(next) {
+  hideChartTooltip();
   zoom = next;
   drawChart();
   drawGroups();
 }
 
+function hideChartTooltip() {
+  $("chart-tooltip").hidden = true;
+}
+
+function positionChartTooltip(x, y) {
+  const tooltip = $("chart-tooltip");
+  const margin = 8;
+  const rect = tooltip.getBoundingClientRect();
+  tooltip.style.left = `${Math.max(margin, Math.min(x + 12, window.innerWidth - rect.width - margin))}px`;
+  tooltip.style.top = `${Math.max(margin, Math.min(y + 12, window.innerHeight - rect.height - margin))}px`;
+}
+
+function sourceLabel(entry) {
+  return entry.source === "manual" ? "manually added" : "no activity sources";
+}
+
+function showChartTooltip(entry, event, target) {
+  const tooltip = $("chart-tooltip");
+  const source = entry.sources || sourceLabel(entry);
+  let label = `${entry.task}, ${entry.lane}, ${hhmm(entry.start)}-${hhmm(entry.end)}, ${entry.minutes} min, ${source}`;
+  tooltip.replaceChildren(
+    el("strong", {}, entry.task),
+    el("span", { class: "dim" }, `${hhmm(entry.start)}-${hhmm(entry.end)} · ${entry.minutes} min`),
+    el("span", { class: "dim" }, `${entry.lane} · ${source}`),
+  );
+  if (entry.comment) {
+    tooltip.append(el("span", { class: "dim" }, `Comment: ${entry.comment}`));
+    label += `, comment: ${entry.comment}`;
+  }
+  target.setAttribute("aria-label", label);
+  tooltip.hidden = false;
+  if (event) positionChartTooltip(event.clientX, event.clientY);
+  else {
+    const rect = target.getBoundingClientRect();
+    positionChartTooltip(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  }
+}
+
 function drawChart() {
+  hideChartTooltip();
   const box = $("chart");
   box.replaceChildren();
   if (!view.bounds) {
@@ -628,14 +675,40 @@ function drawChart() {
     for (const e of view.entries.filter((e) => e.lane === lane && inRange(e))) {
       const r = el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
                                  class: "bar" + (faded(e.kind) ? " faded" : ""), tabindex: 0,
-                                 style: `fill: var(${COLORS[e.kind]})`, "data-n": e.n });
-      r.append(el("svg:title", {}, `${e.task}  ${hhmm(e.start)}-${hhmm(e.end)} · ${e.minutes} min`));
-      r.addEventListener("click", () => { if (!dragged) open(e.n); });
-      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(e.n); });
+                                 style: `fill: var(${COLORS[e.kind]})`, "data-n": e.n,
+                                 "aria-label": `${e.task}, ${e.lane}, ${hhmm(e.start)}-${hhmm(e.end)}, ${e.minutes} min, ${e.sources || sourceLabel(e)}` });
+      r.addEventListener("pointerenter", (ev) => showChartTooltip(e, ev, r));
+      r.addEventListener("pointermove", (ev) => positionChartTooltip(ev.clientX, ev.clientY));
+      r.addEventListener("pointerleave", hideChartTooltip);
+      r.addEventListener("focus", () => showChartTooltip(e, null, r));
+      r.addEventListener("blur", hideChartTooltip);
+      r.addEventListener("click", () => { hideChartTooltip(); if (!dragged) open(e.n); });
+      r.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          hideChartTooltip();
+          open(e.n);
+        }
+      });
       svg.append(r);
     }
   });
   const pointX = (ev) => ev.clientX - svg.getBoundingClientRect().left;
+  svg.addEventListener("wheel", (ev) => {
+    const px = pointX(ev);
+    if (ev.deltaY === 0 || px < labelW) return;
+    ev.preventDefault();
+    const boundsStart = Date.parse(view.bounds.start), boundsEnd = Date.parse(view.bounds.end);
+    const boundsWidth = boundsEnd - boundsStart;
+    const minWidth = Math.min(MIN_ZOOM, boundsWidth);
+    const currentRange = range();
+    const width = Math.min(boundsWidth, Math.max(minWidth,
+      (currentRange.end - currentRange.start) * (ev.deltaY < 0 ? 0.8 : 1.25)));
+    if (width >= boundsWidth) return setZoom(null);
+    const anchor = timeAt(px);
+    const fraction = (anchor - currentRange.start) / (currentRange.end - currentRange.start);
+    const start = Math.max(boundsStart, Math.min(anchor - width * fraction, boundsEnd - width));
+    setZoom({ start, end: start + width });
+  }, { passive: false });
   svg.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || pointX(ev) < labelW) return;
     from = pointX(ev);

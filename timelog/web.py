@@ -190,7 +190,8 @@ def day_view(date, built):
         "bounds": span(*bounds) if bounds else None,
         "lanes": ["you", *agents],
         "entries": [{**span(e.start, e.end), "n": n, "task": e.task, "minutes": daily.minutes(e),
-                     "lane": model.lane_of(e.streams), "kind": kind_of(e), "sources": cli.sources_of(e),
+                     "lane": model.lane_of(e.streams), "kind": kind_of(e), "source": e.source,
+                     "sources": cli.sources_of(e),
                      "comment": daily.comment_of(day, e.task) or "", "default": e.task not in day["comments"]}
                     for n, e in shown],
         "gaps": [{**span(a, b), "question": next((i for i, (_row, q) in enumerate(built["asked"])
