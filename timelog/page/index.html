@@ -151,6 +151,9 @@ header button.primary { margin-left: 4px; }
 .card-head button { margin-left: auto; }
 .select-toggle[aria-pressed=true] { background: var(--select); color: var(--bg); border-color: var(--select); }
 .asked li button.picked { background: var(--hover); box-shadow: inset 3px 0 0 var(--agent); font-weight: 600; }
+.answer-comment { margin-top: 8px; }
+.answer-comment textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; resize: vertical; }
 .selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
@@ -773,10 +776,10 @@ function showQuestionSelection() {
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, "One card for all of them"));
   wrap.append(answerForm({
-    options: options.slice(0, 6), give: "Give them this card",
+    options: options.slice(0, 6), give: "Give them this card", withComment: true,
     drop: { label: "Drop them", title: "No card: a break for the stretches with nothing active, no worklog for the others" },
-    send: async (task) => {
-      const done = await post("/api/answer-many", { questions: asked.map((q) => ({ question: q.id, start: q.start })), task });
+    send: async (task, _scope, comment) => {
+      const done = await post("/api/answer-many", { questions: asked.map((q) => ({ question: q.id, start: q.start })), task, comment });
       if (done.error) return done.error;
       if (done.stale) return null;
       const what = task === "-" ? "dropped" : task.toUpperCase();
@@ -1153,12 +1156,18 @@ function cardPicker(input) {
 }
 
 // a card field with suggestions, the scopes of a rule, and the buttons: send(task, scope, button)
-function answerForm({ options = [], scopes = [], drop, initial = "", give = "Give it this card", send, more = [] }) {
+function answerForm({ options = [], scopes = [], drop, initial = "", give = "Give it this card", send, more = [], withComment = false }) {
   const form = el("div");
   const input = el("input", { type: "text", placeholder: "a card, or words of its summary", "aria-label": "Card",
                               autocomplete: "off", spellcheck: "false" });
   const picks = cardPicker(input);
   input.value = initial;
+  let note = null, touched = false, follow = () => {};
+  // the comment the card has that day, if any: what the field starts from, unless you wrote in it
+  const existingComment = () => {
+    const key = input.value.trim().toUpperCase();
+    return view.groups.find((g) => g.task.toUpperCase() === key)?.comment || "";
+  };
   if (options.length) {
     const box = el("div", { class: "options" });
     for (const o of options) {
@@ -1168,6 +1177,7 @@ function answerForm({ options = [], scopes = [], drop, initial = "", give = "Giv
       button.addEventListener("click", () => {
         input.value = o.task;
         for (const other of box.children) other.setAttribute("aria-pressed", String(other === button));
+        follow();
         input.focus();
       });
       box.append(button);
@@ -1178,6 +1188,17 @@ function answerForm({ options = [], scopes = [], drop, initial = "", give = "Giv
   const row = el("div", { class: "answer-row" });
   row.append(input, picks);  // over what follows: the buttons don't move when it closes
   form.append(row);
+  if (withComment) {
+    note = el("textarea", { rows: 2, "aria-label": "Worklog comment", spellcheck: "true",
+                            placeholder: "worklog comment for this card, as Jira gets it (optional)" });
+    note.addEventListener("input", () => { touched = true; });
+    follow = () => { if (!touched) note.value = existingComment(); };
+    input.addEventListener("input", follow);
+    const wrapNote = el("div", { class: "answer-comment" });
+    wrapNote.append(note);
+    form.append(wrapNote);
+    follow();
+  }
   let group = null;
   if (scopes.length) {
     group = el("div", { class: "scopes", role: "radiogroup", "aria-label": "From now on" });
@@ -1206,7 +1227,8 @@ function answerForm({ options = [], scopes = [], drop, initial = "", give = "Giv
     buttons.forEach((b) => { b.disabled = true; });
     button.textContent = "Saving…";
     error.textContent = "";
-    const failed = await send(task.trim(), chosen);
+    const text = note && task !== "-" ? note.value.trim() : "";
+    const failed = await send(task.trim(), chosen, text && text !== existingComment() ? text : "");
     if (failed) {
       error.textContent = failed;
       buttons.forEach((b) => { b.disabled = false; });
@@ -1274,11 +1296,12 @@ function showQuestion(id) {
   later.disabled = !after;
   later.addEventListener("click", () => showQuestion(after.id));
   const { form, input } = answerForm({
-    options: q.options, scopes: q.scopes,
+    options: q.options, scopes: q.scopes, withComment: true,
     drop: q.gap ? { label: "A break", title: "No card: you weren't working" } : { label: "Drop it", title: "No card: it goes to no worklog" },
     more: [previous, later],
-    send: async (task, scope) => {
-      const done = await post("/api/answer", { question: q.id, start: q.start, task, scope: task === "-" && q.gap ? null : scope });
+    send: async (task, scope, comment) => {
+      const done = await post("/api/answer", { question: q.id, start: q.start, task, comment,
+                                               scope: task === "-" && q.gap ? null : scope });
       if (done.error) return done.error;
       if (done.stale) return null;
       const what = task === "-" ? (q.gap ? "a break" : "dropped") : task.toUpperCase();
