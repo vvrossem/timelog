@@ -1536,14 +1536,11 @@ async function showRow(id) {
   const loading = el("p", { class: "dim" }, "Loading…");
   body.append(loading);
   let got;
-  startBusy("Reading the row");
   try {
     got = await getJSON(`/api/row?date=${encodeURIComponent(view.date)}&n=${r.entries.join(",")}`);
   } catch (err) {
     loading.textContent = err.message;
     return;
-  } finally {
-    stopBusy();
   }
   if (panel.mode !== "row" || panel.id !== id) return;
   loading.remove();
