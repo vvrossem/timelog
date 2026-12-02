@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>timelog</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='3' width='9' height='4' rx='1' fill='%232a9d8f'/%3E%3Crect x='6' y='9' width='9' height='4' rx='1' fill='%234361ee'/%3E%3C/svg%3E">
+<script>
+try {
+  const saved = localStorage.getItem("timelog-theme");
+  if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+} catch (e) { /* storage refused: the system's theme */ }
+</script>
 <style>
 :root {
   --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e2e1dc;
@@ -12,8 +18,14 @@
   --select: #1d1d1b; --hover: #f0efea; --ok: #2a9d8f; --bad: #d1495b;
   color-scheme: light;
 }
+:root[data-theme="dark"] {
+  --bg: #161615; --surface: #1f1f1d; --text: #ecebe6; --muted: #9b9a94; --border: #34332f;
+  --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944;
+  --select: #ecebe6; --hover: #2a2a27; --ok: #3fbfae; --bad: #ef6f7f;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #161615; --surface: #1f1f1d; --text: #ecebe6; --muted: #9b9a94; --border: #34332f;
     --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944;
     --select: #ecebe6; --hover: #2a2a27; --ok: #3fbfae; --bad: #ef6f7f;
@@ -25,7 +37,7 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+main { max-width: none; margin: 0 auto; padding: 20px clamp(16px, 2.5vw, 40px) 48px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
 h1 { font-size: 20px; margin: 0; font-weight: 650; }
 h1 .app { color: var(--muted); font-weight: 500; margin-right: 8px; }
@@ -33,7 +45,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 h2 .count, h3.sub .count { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
 h3.sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 4px; }
 .nav { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-button, input[type=date] {
+button, input[type=date], select {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 10px; cursor: pointer;
 }
@@ -81,8 +93,17 @@ button.badge.todo { color: var(--text); border-color: var(--todo); background: c
 .hint { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
 
 /* layout */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
-@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.cols { --detail-w: clamp(440px, 46%, 1100px); display: grid; grid-template-columns: minmax(0, 1fr) 16px var(--detail-w); align-items: start; }
+.handle { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; }
+.handle::after { content: ""; position: absolute; top: 0; bottom: 16px; left: 50%; width: 3px; margin-left: -1.5px; border-radius: 2px;
+  background: transparent; transition: background .15s; }
+.handle:hover::after, .handle:focus-visible::after, .handle.dragging::after { background: var(--agent); }
+.handle:focus-visible { outline: none; }
+.cols.dragging { user-select: none; cursor: col-resize; }
+.detail-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.detail-bar h2 { margin: 0; }
+.detail-bar button { margin-left: auto; padding: 2px 8px; line-height: 1.2; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .handle, #detail-wide { display: none; } }
 aside.card { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
 
 /* tables */
@@ -181,8 +202,9 @@ header button.primary { margin-left: 4px; }
 .q-head .kind { font-weight: 650; }
 .q-section { margin: 10px 0; }
 .q-section h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
-.q-section pre { margin: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre;
-  overflow-x: auto; padding-bottom: 2px; }
+.q-section pre { margin: 0; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap;
+  overflow-wrap: anywhere; padding-bottom: 2px; }
+#detail.wide .q-section pre, #detail.wide .pieces, #detail.wide .prompt { font-size: 14px; }
 .options { display: grid; gap: 6px; margin: 12px 0; }
 .option { text-align: left; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; padding: 6px 10px; }
 .option .why { grid-column: 2; font-size: 12px; color: var(--muted); }
@@ -237,6 +259,9 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
     <button id="todo-badge" class="badge todo" hidden></button>
     <button id="push-open" class="primary" hidden>Send to Jira…</button>
     <div class="nav">
+        <select id="theme" aria-label="Theme" title="Light or dark: auto follows the system">
+          <option value="auto">Theme: auto</option><option value="light">Light</option><option value="dark">Dark</option>
+        </select>
       <button id="prev" title="The day before" aria-label="The day before">‹</button>
       <input id="date" type="date" aria-label="Day">
       <button id="next" title="The day after" aria-label="The day after">›</button>
@@ -298,8 +323,12 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
         <div class="actions"><button id="push-open-2" class="primary" hidden>Send to Jira…</button></div>
       </section>
     </div>
+    <div class="handle" id="handle" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Width of the panel: arrows to change it, Enter for wide or narrow"
+         title="Drag to resize the panel, double-click for wide or narrow"></div>
     <aside class="card" id="detail">
-      <h2 id="detail-title">Entry</h2>
+      <div class="detail-bar"><h2 id="detail-title">Entry</h2>
+        <button id="detail-wide" type="button" aria-pressed="false" title="Wide or narrow panel">Wider</button></div>
       <div id="detail-body" class="dim"></div>
     </aside>
   </div>
@@ -1681,6 +1710,85 @@ for (const button of document.querySelectorAll(".filter")) {
   });
 }
 $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); });
+// the theme: auto follows the system, else light or dark, kept in this browser
+{
+  const theme = $("theme");
+  let saved = "auto";
+  try { saved = localStorage.getItem("timelog-theme") || "auto"; } catch (e) { /* the system's */ }
+  theme.value = ["light", "dark"].includes(saved) ? saved : "auto";
+  theme.addEventListener("change", () => {
+    if (theme.value === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.dataset.theme = theme.value;
+    try { localStorage.setItem("timelog-theme", theme.value); } catch (e) { /* not kept */ }
+  });
+}
+
+// the panel's width: dragged at its handle, by arrows, or wide/narrow at a click; kept in this browser
+{
+  const cols = document.querySelector(".cols"), handle = $("handle"), wide = $("detail-wide"), detail = $("detail");
+  const limits = () => ({ min: 320, max: Math.max(320, Math.round(cols.getBoundingClientRect().width * 0.75)) });
+  const currentWidth = () => Math.round(detail.getBoundingClientRect().width);
+  const keep = (px) => { try { localStorage.setItem("timelog-detail-w", String(px)); } catch (e) { /* not kept */ } };
+  const show = () => {
+    const w = currentWidth(), isWide = w >= cols.getBoundingClientRect().width * 0.58;
+    detail.classList.toggle("wide", isWide);
+    wide.setAttribute("aria-pressed", String(isWide));
+    wide.textContent = isWide ? "Narrower" : "Wider";
+    const { min, max } = limits();
+    handle.setAttribute("aria-valuemin", String(min));
+    handle.setAttribute("aria-valuemax", String(max));
+    handle.setAttribute("aria-valuenow", String(w));
+  };
+  const set = (px, remember = true) => {
+    const { min, max } = limits();
+    const w = Math.min(max, Math.max(min, Math.round(px)));
+    cols.style.setProperty("--detail-w", w + "px");
+    if (remember) keep(w);
+    show();
+  };
+  const toggle = () => {
+    if (wide.getAttribute("aria-pressed") === "true") {
+      cols.style.removeProperty("--detail-w");
+      try { localStorage.removeItem("timelog-detail-w"); } catch (e) { /* not kept */ }
+      show();
+    } else {
+      set(cols.getBoundingClientRect().width * 0.62);
+    }
+  };
+  let saved = null;
+  try { saved = Number(localStorage.getItem("timelog-detail-w")); } catch (e) { /* default */ }
+  if (saved) cols.style.setProperty("--detail-w", saved + "px");
+  handle.addEventListener("pointerdown", (ev) => {
+    handle.setPointerCapture(ev.pointerId);
+    handle.classList.add("dragging");
+    cols.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", (ev) => {
+    if (!handle.hasPointerCapture(ev.pointerId)) return;
+    set(cols.getBoundingClientRect().right - ev.clientX - 8, false);
+  });
+  const stop = (ev) => {
+    if (!handle.hasPointerCapture(ev.pointerId)) return;
+    handle.releasePointerCapture(ev.pointerId);
+    handle.classList.remove("dragging");
+    cols.classList.remove("dragging");
+    keep(currentWidth());
+  };
+  handle.addEventListener("pointerup", stop);
+  handle.addEventListener("pointercancel", stop);
+  handle.addEventListener("dblclick", toggle);
+  handle.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowLeft") set(currentWidth() + 40);
+    else if (ev.key === "ArrowRight") set(currentWidth() - 40);
+    else if (ev.key === "Enter") toggle();
+    else return;
+    ev.preventDefault();
+  });
+  wide.addEventListener("click", toggle);
+  window.addEventListener("resize", show);
+  show();
+}
+
 for (const toggle of document.querySelectorAll(".select-toggle")) toggle.addEventListener("click", () => view && setSelecting(!selecting));
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
