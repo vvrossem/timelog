@@ -270,6 +270,38 @@ def test_several_answers_are_refused_when_the_day_changed_or_a_comment_is_too_lo
     assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None  # nothing was saved
 
 
+def add(task, start, end, **extra):
+    """adds time by hand as the page does, on the day it just read"""
+    return web.add_time(DATE, web.build(DATE), {"task": task, "start": start, "end": end, **extra})
+
+
+def test_time_added_by_hand_goes_to_the_card_and_takes_a_comment(built):
+    assert add("xyz-9", "09:30", "10:00", comment="  Talk with\nthe customer ") == 0
+    view = web.day_view(DATE, web.build(DATE))
+    assert ("XYZ-9", "09:30", "10:00") in [(e["task"], e["start"][11:16], e["end"][11:16]) for e in view["entries"]]
+    assert store.load_day(DATE)["comments"]["XYZ-9"] == "Talk with the customer"
+    assert [q["span"] for q in view["questions"]][0] == "10:00-10:20 · 0h20"  # the stretch it covered is no more to answer
+
+
+def test_time_added_can_replace_the_lines_of_yours_it_stands_for(built):
+    assert add("DEF-2", "10:00", "10:25", replace=True) == 1  # the spreadsheet of 10:00-10:20
+    view = web.day_view(DATE, web.build(DATE))
+    assert [(e["task"], e["start"][11:16]) for e in view["entries"] if e["lane"] == "you"] == [
+        ("DEF-2", "10:00"), ("DEF-2", "10:30"), ("?", "11:30")]  # 11:30's is out of it: it stays to answer
+    assert [q["kind"] for q in view["questions"]] == ["nothing active", "nothing active", "your windows"]
+
+
+def test_time_added_is_refused_when_it_is_not_a_card_or_a_time(built):
+    for extra, match in [({"task": "planning"}, "a card like ABC-1"), ({"task": "-"}, "a card like ABC-1"),
+                         ({"start": "9h"}, "start as HH:MM"), ({"end": "25:00"}, "end as HH:MM"),
+                         ({"start": "10:00", "end": "10:00"}, "an end after the start"),
+                         ({"end": "08:00"}, "an end after the start"),
+                         ({"comment": "x" * 2001}, "2000 characters")]:
+        with pytest.raises(web.Invalid, match=match):
+            web.add_time(DATE, web.build(DATE), {"task": "ABC-1", "start": "09:00", "end": "09:30", **extra})
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None  # nothing was saved
+
+
 def entries_now():
     return [(e["n"], e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"]]
 

@@ -9,6 +9,7 @@ import importlib.resources
 import io
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -308,6 +309,41 @@ def answer(date, built, body):
     if scope is not None:
         daily.add_rule({**q.scopes[scope][1], "card": task})
     return len(answered)
+
+
+TIME = re.compile(r"^([01]?[0-9]|2[0-3]):([0-5][0-9])$")
+
+
+def time_of(date, body, key):
+    """the minute `key` of the body is, `HH:MM` on the day: refused when it isn't one"""
+    text = body.get(key)
+    match = TIME.match(text.strip()) if isinstance(text, str) else None
+    if not match:
+        raise Invalid(f"{key} as HH:MM")
+    return model.round_minute(model.at(date, f"{int(match[1]):02d}:{match[2]}"))
+
+
+def add_time(date, built, body):
+    """time you add by hand to a card, as `timelog add` does: from `start` to `end` (HH:MM) of the
+    day, with an optional `comment` for the card. With `replace`, the lines of yours without a card that
+    lie within it go, since it stands for them. Returns how many lines it replaced"""
+    task = card_of(body)
+    if task == config.DROP:
+        raise Invalid("a card like ABC-1")
+    start, end = time_of(date, body, "start"), time_of(date, body, "end")
+    if end <= start:
+        raise Invalid("an end after the start")
+    text = comment_of(body)
+    day = built["day"]
+    replaced = set()
+    if body.get("replace"):
+        replaced = {n for n, e in enumerate(day["entries"], 1)
+                    if model.is_unattributed(e.task) and model.lane_of(e.streams) == "you"
+                    and start <= e.start and e.end <= end}
+    daily.correct(day, {}, replaced, comments={task: text} if text else None,
+                  added=[model.Entry(task, start, end, "manual", ("manual",))])
+    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return len(replaced)
 
 
 def answer_many(date, built, body):
@@ -634,7 +670,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
+ACTIONS = {"/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 
