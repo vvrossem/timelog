@@ -222,6 +222,54 @@ def test_an_answer_to_a_day_the_page_read_before_it_changed_is_refused(built):
         web.answer(DATE, b, {"question": 0, "start": at("09:30").isoformat(), "task": "-", "scope": 0})
 
 
+def answer_many(hhmms, task, **extra):
+    """answers the questions starting at these times with one card, as the page does"""
+    b = web.build(DATE)
+    wanted = [{"question": q["id"], "start": q["start"]} for q in web.day_view(DATE, b)["questions"]
+              if q["start"][11:16] in hhmms]
+    return web.answer_many(DATE, b, {"questions": wanted, "task": task, **extra})
+
+
+def test_several_questions_get_one_card_at_once(built):
+    assert answer_many(("09:30", "10:50"), "xyz-9") == 2  # the two stretches with nothing active
+    view = web.day_view(DATE, web.build(DATE))
+    assert [(e["task"], e["start"][11:16]) for e in view["entries"] if e["lane"] == "you"] == [
+        ("XYZ-9", "09:30"), ("?", "10:00"), ("DEF-2", "10:30"), ("XYZ-9", "10:50"), ("?", "11:30")]
+    assert [q["kind"] for q in view["questions"]] == ["your windows", "your windows"]
+    assert written_rules() == []  # no rule comes of it
+    assert answer_many(("10:00", "11:30"), "-") == 2  # dropped together
+    assert web.day_view(DATE, web.build(DATE))["questions"] == []
+
+
+def test_several_questions_can_take_the_comment_of_their_card(built):
+    assert answer_many(("10:00", "11:30"), "DEF-2", comment="  Planning\nsessions ") == 2
+    assert store.load_day(DATE)["comments"] == {"DEF-2": "Planning sessions"}
+    answer_many(("09:30",), "XYZ-9", comment="")  # empty: the card's comment isn't touched
+    assert store.load_day(DATE)["comments"] == {"DEF-2": "Planning sessions"}
+
+
+def test_a_question_answered_alone_can_take_a_comment_too(built):
+    b = web.build(DATE)
+    q = next(q for q in web.day_view(DATE, b)["questions"] if q["start"] == at("10:00").isoformat())
+    web.answer(DATE, b, {"question": q["id"], "start": q["start"], "task": "DEF-2", "comment": "Planning"})
+    assert store.load_day(DATE)["comments"] == {"DEF-2": "Planning"}
+    answer("10:50", "-", scope=None)  # dropped: there is no card to comment
+
+
+def test_several_answers_are_refused_when_the_day_changed_or_a_comment_is_too_long(built):
+    b = web.build(DATE)
+    good = {"question": 1, "start": at("10:00").isoformat()}
+    with pytest.raises(web.Stale):
+        web.answer_many(DATE, b, {"questions": [good, {"question": 3, "start": at("08:00").isoformat()}], "task": "ABC-1"})
+    with pytest.raises(web.Invalid, match="no question"):
+        web.answer_many(DATE, b, {"questions": [], "task": "ABC-1"})
+    with pytest.raises(web.Invalid, match="a card like ABC-1"):
+        web.answer_many(DATE, b, {"questions": [good], "task": "planning"})
+    with pytest.raises(web.Invalid, match="2000 characters"):
+        web.answer_many(DATE, b, {"questions": [good], "task": "ABC-1", "comment": "x" * 2001})
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None  # nothing was saved
+
+
 def entries_now():
     return [(e["n"], e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"]]
 
