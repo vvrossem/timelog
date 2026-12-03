@@ -805,12 +805,17 @@ function showAddTime() {
       if (to > from) held.set(e.task, (held.get(e.task) || 0) + Math.round((to - from) / 60000));
     }
     const lines = [...held].map(([task, minutes]) => `${task === "?" ? "without a card" : task} ${minutes} min`);
-    overlap.textContent = lines.length
-      ? "Already within that time: " + lines.join(", ") + ". It all stays: another card keeps its time, the same card's counts once."
-      : "Nothing recorded within that time.";
+    // the lines of yours without a card within that time go when the box is ticked: the filter of add_time
+    const gone = replace.checked ? view.entries.filter((e) => (e.task === "?" || e.task.startsWith("? ")) && e.lane === "you"
+      && Date.parse(e.start) >= a && Date.parse(e.end) <= b).reduce((sum, e) => sum + e.minutes, 0) : 0;
+    overlap.textContent = !lines.length ? "Nothing recorded within that time."
+      : "Already within that time: " + lines.join(", ") + (gone
+        ? `. ${gone} min of yours without a card go, the rest stays.`
+        : ". It all stays: another card keeps its time, the same card's counts once.");
   };
   start.addEventListener("input", showOverlap);
   end.addEventListener("input", showOverlap);
+  replace.addEventListener("change", showOverlap);
   const { form, input } = answerForm({
     give: "Add this time", withComment: true, before: [fields, overlap, same],
     send: async (task, _scope, comment) => {
