@@ -269,6 +269,23 @@ class Stale(ValueError):
     """the page shows another build of the day than the server holds"""
 
 
+def comment_of(body):
+    """the worklog comment given along with an answer, on one line: empty when none"""
+    text = body.get("comment")
+    if text is None or text == "":
+        return ""
+    if not isinstance(text, str) or len(text) > 2000:
+        raise Invalid("a comment of 2000 characters at most")
+    return " ".join(text.split())
+
+
+def give_comment(date, built, task, text):
+    """the card's worklog comment for the day, as /api/comment sets it, once its answer is applied"""
+    if text and task != config.DROP:
+        daily.correct(built["day"], {}, set(), comments={task: text})
+        reviewing.saved_then_fetched(argparse.Namespace(date=date), built["day"], built["events"])
+
+
 def answer(date, built, body):
     """applies an answer to question `question`: a card, or `-` (a break for a stretch with nothing
     active, else dropped), with `scope`, the rule it becomes from now on, or none. The questions about
@@ -279,6 +296,7 @@ def answer(date, built, body):
         raise Stale("the day changed since the page read it: refresh")
     row, q = asked[i]
     task = card_of(body)
+    text = comment_of(body)
     scope = body.get("scope")
     if scope is not None and (not isinstance(scope, int) or not 0 <= scope < len(q.scopes)
                               or (q.gap and task == config.DROP)):
@@ -286,8 +304,32 @@ def answer(date, built, body):
     answered = [(row, task)] + [(r, task) for j, (r, other) in enumerate(asked)
                                 if j != i and not other.gap and questions.same_piece(q.name, other.name)]
     reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
+    give_comment(date, built, task, text)
     if scope is not None:
         daily.add_rule({**q.scopes[scope][1], "card": task})
+    return len(answered)
+
+
+def answer_many(date, built, body):
+    """gives one card, or `-` (a break for a stretch with nothing active, else dropped), to several
+    questions at once: `questions` lists their `question` number and `start`, as /api/answer reads them.
+    No rule is made of it. Returns how many questions it answered"""
+    asked = built["asked"]
+    items = body.get("questions")
+    if not isinstance(items, list) or not items:
+        raise Invalid("no question")
+    task = card_of(body)
+    text = comment_of(body)
+    seen, answered = set(), []
+    for item in items:
+        i = item.get("question") if isinstance(item, dict) else None
+        if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
+            raise Stale("the day changed since the page read it: refresh")
+        if i not in seen:
+            seen.add(i)
+            answered.append((asked[i][0], task))
+    reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
+    give_comment(date, built, task, text)
     return len(answered)
 
 
@@ -313,6 +355,7 @@ def set_entries(date, built, body):
             raise Stale("the day changed since the page read it: refresh")
         numbers.append(n)
     task = card_of(body)
+    text = comment_of(body)
     line = [day["entries"][n - 1] for n in numbers]
     scope, scopes = body.get("scope"), reviewing.piece_scopes(line, events)[1]
     if scope is not None and (not isinstance(scope, int) or not 0 <= scope < len(scopes) or task == config.DROP):
@@ -322,6 +365,7 @@ def set_entries(date, built, body):
     else:
         daily.correct(day, {n: task for n in numbers}, set())
     reviewing.saved_then_fetched(argparse.Namespace(date=date), day, events)
+    give_comment(date, built, task, text)
     if scope is not None:
         daily.add_rule({**scopes[scope][1], "card": task})
     return len(numbers)
@@ -592,7 +636,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/answer": answer, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
+ACTIONS = {"/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 
