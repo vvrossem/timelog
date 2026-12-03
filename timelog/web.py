@@ -391,6 +391,7 @@ def set_entries(date, built, body):
             raise Stale("the day changed since the page read it: refresh")
         numbers.append(n)
     task = card_of(body)
+    text = comment_of(body)
     line = [day["entries"][n - 1] for n in numbers]
     scope, scopes = body.get("scope"), reviewing.piece_scopes(line, events)[1]
     if scope is not None and (not isinstance(scope, int) or not 0 <= scope < len(scopes) or task == config.DROP):
@@ -400,6 +401,7 @@ def set_entries(date, built, body):
     else:
         daily.correct(day, {n: task for n in numbers}, set())
     reviewing.saved_then_fetched(argparse.Namespace(date=date), day, events)
+    give_comment(date, built, task, text)
     if scope is not None:
         daily.add_rule({**scopes[scope][1], "card": task})
     return len(numbers)

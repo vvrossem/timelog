@@ -264,7 +264,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
     <button id="push-open" class="primary" hidden>Send to Jira…</button>
     <div class="nav">
         <select id="theme" aria-label="Theme" title="Light or dark: auto follows the system">
-          <option value="auto">Theme: auto</option><option value="light">Light</option><option value="dark">Dark</option>
+          <option value="auto">Theme: auto</option><option value="light">Theme: light</option><option value="dark">Theme: dark</option>
         </select>
       <button id="prev" title="The day before" aria-label="The day before">‹</button>
       <input id="date" type="date" aria-label="Day">
@@ -737,6 +737,7 @@ function rowButton(r) {
 
 // the rows picked, to give them one card whatever they hold
 function togglePick(id) {
+  if (pickedQ.size) status("The stretches picked were let go: rows and stretches are picked apart");
   pickedQ.clear();
   if (picked.has(id)) picked.delete(id);
   else picked.add(id);
@@ -744,6 +745,7 @@ function togglePick(id) {
 }
 
 function togglePickQ(id) {
+  if (picked.size) status("The rows picked were let go: rows and stretches are picked apart");
   picked.clear();
   if (pickedQ.has(id)) pickedQ.delete(id);
   else pickedQ.add(id);
@@ -909,7 +911,13 @@ function showSelection() {
   const entries = view.entries.filter((e) => numbers.has(e.n)).sort((a, b) => a.start.localeCompare(b.start));
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, "One card for all of them"));
-  wrap.append(editForm(entries, [], "", () => false, "Drop them").form);
+  const options = [];
+  for (const r of rows) {
+    for (const o of view.questions.find((q) => q.id === r.question)?.options || []) {
+      if (!options.some((x) => x.task === o.task)) options.push(o);
+    }
+  }
+  wrap.append(editForm(entries, [], "", () => false, "Drop them", { options: options.slice(0, 6), withComment: true }).form);
   body.append(wrap);
 }
 
@@ -1466,13 +1474,14 @@ async function showEntry(n) {
 }
 
 // after a change, `reopen(first)` shows what now holds the first entry's time
-function editForm(entries, scopes, initial, reopen = reopenEntry, dropLabel = entries.length > 1 ? "Drop them" : "Drop it") {
+function editForm(entries, scopes, initial, reopen = reopenEntry, dropLabel = entries.length > 1 ? "Drop them" : "Drop it",
+                  { options = [], withComment = false } = {}) {
   const first = entries[0];
   return answerForm({
-    scopes, initial, give: "Save",
+    scopes, initial, options, withComment, give: "Save",
     drop: { label: dropLabel, title: "No card: it goes to no worklog" },
-    send: async (task, scope) => {
-      const done = await post("/api/set", { entries: entries.map((e) => ({ n: e.n, start: e.start })), task, scope });
+    send: async (task, scope, comment) => {
+      const done = await post("/api/set", { entries: entries.map((e) => ({ n: e.n, start: e.start })), task, scope, comment });
       if (done.error) return done.error;
       if (done.stale) return null;
       const what = task === "-" ? "dropped" : task.toUpperCase();
