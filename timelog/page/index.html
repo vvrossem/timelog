@@ -170,11 +170,15 @@ header button.primary { margin-left: 4px; }
 .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { margin: 0; }
 .card-head button { margin-left: auto; }
+.card-head button + button { margin-left: 0; }
 .select-toggle[aria-pressed=true] { background: var(--select); color: var(--bg); border-color: var(--select); }
 .asked li button.picked { background: var(--hover); box-shadow: inset 3px 0 0 var(--agent); font-weight: 600; }
 .answer-comment { margin-top: 8px; }
 .answer-comment textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; resize: vertical; }
+.time-fields { display: flex; gap: 12px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.time-fields label { display: inline-flex; gap: 6px; align-items: center; }
+.time-fields input[type=time] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 .selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
@@ -303,7 +307,7 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
         </div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
+        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button id="add-time" type="button" title="Time to add by hand: a talk, a call without activity">Add time</button><button class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
         <div id="groups"></div>
         <div id="no-groups" class="empty" hidden></div>
       </section>
@@ -775,6 +779,62 @@ function markPicks() {
   }
 }
 
+// time added by hand: a card, from when to when, and a comment
+function showAddTime() {
+  const body = panelStart("Add time", { mode: "add" });
+  body.append(el("p", { class: "dim" }, "Time with no activity to record, such as a talk with a customer: it goes to the card you pick, from when to when."));
+  const start = el("input", { type: "time", "aria-label": "From", required: "true" });
+  const end = el("input", { type: "time", "aria-label": "To", required: "true" });
+  const replace = el("input", { type: "checkbox" });  // off: nothing already there is touched
+  const fields = el("div", { class: "time-fields" });
+  const label = (text, input) => { const l = el("label"); l.append(document.createTextNode(text), input); return l; };
+  fields.append(label("From", start), label("to", end));
+  const same = el("div", { class: "time-fields" });
+  const sameLabel = el("label");
+  sameLabel.append(replace, document.createTextNode("Also drop my lines without a card within that time"));
+  same.append(sameLabel);
+  // what the time falls on, as it stays: other cards keep theirs, the same card's time counts once
+  const overlap = el("p", { class: "dim", "aria-live": "polite" });
+  const showOverlap = () => {
+    overlap.textContent = "";
+    if (!start.value || !end.value || end.value <= start.value) return;
+    const a = new Date(view.date + "T" + start.value).getTime(), b = new Date(view.date + "T" + end.value).getTime();
+    const held = new Map();
+    for (const e of view.entries) {
+      const from = Math.max(a, Date.parse(e.start)), to = Math.min(b, Date.parse(e.end));
+      if (to > from) held.set(e.task, (held.get(e.task) || 0) + Math.round((to - from) / 60000));
+    }
+    const lines = [...held].map(([task, minutes]) => `${task === "?" ? "without a card" : task} ${minutes} min`);
+    // the lines of yours without a card within that time go when the box is ticked: the filter of add_time
+    const gone = replace.checked ? view.entries.filter((e) => (e.task === "?" || e.task.startsWith("? ")) && e.lane === "you"
+      && Date.parse(e.start) >= a && Date.parse(e.end) <= b).reduce((sum, e) => sum + e.minutes, 0) : 0;
+    overlap.textContent = !lines.length ? "Nothing recorded within that time."
+      : "Already within that time: " + lines.join(", ") + (gone
+        ? `. ${gone} min of yours without a card go, the rest stays.`
+        : ". It all stays: another card keeps its time, the same card's counts once.");
+  };
+  start.addEventListener("input", showOverlap);
+  end.addEventListener("input", showOverlap);
+  replace.addEventListener("change", showOverlap);
+  const { form, input } = answerForm({
+    give: "Add this time", withComment: true, before: [fields, overlap, same],
+    send: async (task, _scope, comment) => {
+      if (!start.value || !end.value) return "Say from when to when.";
+      const done = await post("/api/add", { task, start: start.value, end: end.value, comment, replace: replace.checked });
+      if (done.error) return done.error;
+      if (done.stale) return null;
+      const n = done.body.changed;
+      saved = { text: `${start.value}-${end.value}: ${task.toUpperCase()} added${n ? ", replacing " + n + " line" + (n > 1 ? "s" : "") : ""}`, locate: () => null };
+      if (!(await load(view.date, true))) return null;
+      status("Saved: " + saved.text);
+      showNothing();
+      return null;
+    },
+  });
+  body.append(form);
+  input.focus();
+}
+
 // the stretches of the To answer list picked, one card for all of them
 function showQuestionSelection() {
   const asked = [...pickedQ].map((id) => view.questions.find((q) => q.id === id)).filter(Boolean)
@@ -1193,7 +1253,7 @@ function cardPicker(input) {
 }
 
 // a card field with suggestions, the scopes of a rule, and the buttons: send(task, scope, button)
-function answerForm({ options = [], scopes = [], drop, initial = "", give = "Give it this card", send, more = [], withComment = false }) {
+function answerForm({ options = [], scopes = [], drop, initial = "", give = "Give it this card", send, more = [], withComment = false, before = [] }) {
   const form = el("div");
   const input = el("input", { type: "text", placeholder: "a card, or words of its summary", "aria-label": "Card",
                               autocomplete: "off", spellcheck: "false" });
@@ -1225,6 +1285,7 @@ function answerForm({ options = [], scopes = [], drop, initial = "", give = "Giv
   const row = el("div", { class: "answer-row" });
   row.append(input, picks);  // over what follows: the buttons don't move when it closes
   form.append(row);
+  if (before.length) form.append(...before);
   if (withComment) {
     note = el("textarea", { rows: 2, "aria-label": "Worklog comment", spellcheck: "true",
                             placeholder: "worklog comment for this card, as Jira gets it (optional)" });
@@ -1798,6 +1859,7 @@ $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); })
   show();
 }
 
+$("add-time").addEventListener("click", () => view && showAddTime());
 for (const toggle of document.querySelectorAll(".select-toggle")) toggle.addEventListener("click", () => view && setSelecting(!selecting));
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
