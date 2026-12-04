@@ -7,7 +7,6 @@ let view = null;
 let zoom = null;  // {start, end} in ms, or the whole day
 const focus = new Set();  // the categories highlighted; none: all of them
 let panel = { mode: "none" };  // what the panel shows: none, entry {n}, row {id}, group {task}, question {id}, answered {i}, selection
-let selecting = false;  // the rows are picked, not opened
 const picked = new Set();  // the ids of the rows picked
 const pickedQ = new Set();  // the ids of the questions picked: never along with rows
 let anchor = null;  // {kind: "row" or "q", id}: the last one picked, where a Shift+click range starts
@@ -193,10 +192,8 @@ function entriesOfGroup(g) {
 }
 
 function isSelected(n) {
-  if (panel.mode === "selection") {
-    return [...picked].some((id) => rowOf(id)?.entries.includes(n))
-      || [...pickedQ].some((id) => view.questions.find((q) => q.id === id)?.entries.includes(n));
-  }
+  if ([...picked].some((id) => rowOf(id)?.entries.includes(n))
+    || [...pickedQ].some((id) => view.questions.find((q) => q.id === id)?.entries.includes(n))) return true;
   if (panel.mode === "entry") return panel.n === n;
   if (panel.mode === "row") return Boolean(rowOf(panel.id)?.entries.includes(n));
   if (panel.mode === "group") return Boolean(groupOf(panel.task) && entriesOfGroup(groupOf(panel.task)).includes(n));
@@ -209,7 +206,7 @@ function mark() {
   for (const node of document.querySelectorAll("[data-n]")) node.classList.toggle("selected", isSelected(Number(node.dataset.n)));
   for (const node of document.querySelectorAll("[data-q]")) {
     node.classList.toggle("selected", (panel.mode === "question" && Number(node.dataset.q) === panel.id)
-      || (panel.mode === "selection" && pickedQ.has(Number(node.dataset.q))));
+      || pickedQ.has(Number(node.dataset.q)));
   }
   for (const node of document.querySelectorAll("[data-row]")) {
     const row = rowOf(Number(node.dataset.row));
@@ -423,10 +420,8 @@ function drawAsked() {
     button.append(el("span", { class: "when" }, `${hhmm(q.start)}-${hhmm(q.end)}`),
                   el("span", { class: "name" }, q.name ? `${q.kind} · ${q.name}` : q.kind),
                   el("span", { class: "dim" }, q.span.split(" · ")[1] || ""));
-    if (selecting) {
-      button.setAttribute("aria-pressed", String(pickedQ.has(q.id)));
-      button.classList.toggle("picked", pickedQ.has(q.id));
-    }
+    button.setAttribute("aria-pressed", String(pickedQ.has(q.id)));
+    button.classList.toggle("picked", pickedQ.has(q.id));
     button.addEventListener("click", (ev) => pickOr(ev, "q", q.id, () => showQuestion(q.id)));
     const li = el("li");
     li.append(button);
@@ -457,22 +452,19 @@ function rowButton(r) {
                 el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
                 el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
                 el("span", { class: "m" }, fmt(r.minutes)));
-  if (selecting) {
-    button.setAttribute("aria-pressed", String(picked.has(r.id)));
-    button.classList.toggle("picked", picked.has(r.id));
-  }
+  button.setAttribute("aria-pressed", String(picked.has(r.id)));
+  button.classList.toggle("picked", picked.has(r.id));
   button.addEventListener("click", (ev) => pickOr(ev, "row", r.id, () => openRow(r)));
   const li = el("li");
   li.append(button);
   return li;
 }
 
-// a click that picks: any click while selecting, or Ctrl/Cmd/Shift+click, which starts selecting;
-// Shift+click in a list picks the range from the last one picked. Otherwise `open`
+// Ctrl/Cmd/Shift+click picks; Shift+click in a list picks the range from the last one picked.
+// Otherwise the click opens the entry.
 function pickOr(ev, kind, id, open) {
   const mod = ev.ctrlKey || ev.metaKey || ev.shiftKey;
-  if (!selecting && !mod) return open();
-  if (!selecting) setSelecting(true);
+  if (!mod) return open();
   const range = ev.shiftKey && anchor?.kind === kind && ev.currentTarget.closest?.("ul") ? between(kind, anchor.id, id) : null;
   if (range) {
     (kind === "q" ? picked : pickedQ).clear();
@@ -495,7 +487,7 @@ function between(kind, a, b) {
 // an event of the chart: its row picked or opened
 function pickEntry(ev, n) {
   const row = view.rows.find((r) => r.entries.includes(n));
-  if (row && (selecting || ev.ctrlKey || ev.metaKey || ev.shiftKey)) return pickOr(ev, "row", row.id, null);
+  if (row && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) return pickOr(ev, "row", row.id, null);
   return open(n);
 }
 
@@ -514,20 +506,6 @@ function togglePickQ(id) {
   if (pickedQ.has(id)) pickedQ.delete(id);
   else pickedQ.add(id);
   showSelection();
-}
-
-function setSelecting(on) {
-  selecting = on;
-  picked.clear();
-  pickedQ.clear();
-  anchor = null;
-  for (const toggle of document.querySelectorAll(".select-toggle")) {
-    toggle.setAttribute("aria-pressed", String(on));
-    toggle.textContent = on ? "Done selecting" : toggle.closest("#asked-card") ? "Select" : "Select rows";
-  }
-  drawAsked();
-  drawGroups();
-  showNothing();
 }
 
 // what is picked, shown as such on the rows and the questions
@@ -667,7 +645,7 @@ function showSelection() {
     tools.append(clear);
   }
   if (!rows.length) {
-    body.append(el("p", { class: "dim" }, "Click rows of the cards, stretches to answer or events of the chart to pick them, Shift+click for a range. Then give them all one card."), tools);
+    body.append(el("p", { class: "dim" }, "Ctrl/Cmd+click rows of the cards, stretches to answer or events of the chart to add or remove them; Shift+click a range in a list. Then give them all one card."), tools);
     return;
   }
   const head = el("div", { class: "detail-head" });
@@ -913,7 +891,6 @@ function drawPending() {
 }
 
 function showNothing() {
-  if (selecting && view) return showSelection();
   const body = panelStart("Entry", { mode: "none" });
   const text = view.questions.length
     ? "Click a stretch to answer in the list or on the chart, or a card or one of its rows to change its card."
@@ -1622,7 +1599,6 @@ $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); })
 }
 
 $("add-time").addEventListener("click", () => view && showAddTime());
-for (const toggle of document.querySelectorAll(".select-toggle")) toggle.addEventListener("click", () => view && setSelecting(!selecting));
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
 $("today").addEventListener("click", () => load(isoDate(new Date())));

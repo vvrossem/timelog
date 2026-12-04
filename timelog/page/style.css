@@ -162,8 +162,6 @@ header button.primary { margin-left: 4px; }
 .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { margin: 0; }
 .card-head button { margin-left: auto; }
-.card-head button + button { margin-left: 0; }
-.select-toggle[aria-pressed=true] { background: var(--select); color: var(--bg); border-color: var(--select); }
 .asked li button.picked { background: var(--hover); box-shadow: inset 3px 0 0 var(--agent); font-weight: 600; }
 .answer-comment { margin-top: 8px; }
 .answer-comment textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
