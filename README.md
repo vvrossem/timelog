@@ -160,6 +160,10 @@ missing. Fill it in:
 example with `secret-tool store --label jira service jira` and read with
 `"token_command": "secret-tool lookup service jira"`.
 
+Agents' cards follow a convention (see [Where the card comes from](#where-the-card-comes-from)): a Claude
+session counts on the first card its prompts name, and `TL:ABC-1` in a prompt moves it to another one.
+`timelog config` reminds you of it the first time.
+
 The setup is complete when `timelog config` prints no warning. "ActivityWatch has no data from"
 names a watcher that isn't running. Without a Jira token, timelog still builds the day and prints
 the lines to type into Tempo.
@@ -171,6 +175,7 @@ the lines to type into Tempo.
 |---|---|---|
 | `tracker.review_jql` | | a JQL search for cards to offer when timelog doesn't know the card |
 | `tracker.retired_cards` | | cards never to log on |
+| `tracker.fallback_card` | | the card of an agent session whose prompts name none; left to the review when empty |
 | `tooling_keywords` | | words that send an agent session to the tooling card, e.g. `["timelog"]` |
 | `ignored_folders` | | folders whose agent sessions aren't counted, e.g. `["~/projects"]` |
 | `folder_cards` | | the card of a folder's agent sessions and editor time, e.g. `{"timelog": "TOOL-68"}`; a bare name is any folder of that name |
@@ -284,6 +289,12 @@ timelog finds the card by itself when it is in front of you: a card key in a win
 or URL (a Jira card, a PR, a branch), a PR whose branch or description names it, or an agent
 session's prompts. Anything else, such as an Odoo screen, a call or a shared document, is a `?`
 to answer, until a rule answers it for you. Without agents, expect most questions the first days.
+
+**Name the card in your agent prompts.** A session counts on the first card its prompts name (a key
+or a PR), all along. To move it to another card, type `TL:ABC-1` (or `TL: ABC-1`, or `TL:` and the card's URL) in a prompt: it
+counts there from that prompt on, until the next `TL:`. A card you only mention (a link, a
+reference) never moves the session, so write `TL:` when you start working on another one. A session
+that never names a card goes to `tracker.fallback_card`, when you set one.
 
 ## Rules
 

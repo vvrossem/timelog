@@ -19,6 +19,11 @@ def missing_watchers():
     return [name for kind, name in activitywatch.BUCKET_TYPES.items() if kind not in types]
 
 
+# told once, to whoever runs `config` with no config file yet: what a session's card is, and how to move it
+CONVENTION = ("a Claude session counts on the first card its prompts name; type TL:ABC-1 in a prompt to move it "
+              "to that card until the next TL:. A card named in passing never moves it (README: Where the card comes from)")
+
+
 def warnings(settings):
     out = []
     missing = missing_watchers()
