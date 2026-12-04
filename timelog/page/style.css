@@ -150,6 +150,10 @@ header button.primary { margin-left: 4px; }
 .comment-edit .actions { margin-top: 6px; }
 .group.todo .group-head { cursor: default; }
 .rows { list-style: none; margin: 0; padding: 0; }
+.pick { width: 16px; height: 16px; margin: 0; accent-color: var(--agent); cursor: pointer; }
+.rows > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; }
+.rows > li > .pick { justify-self: center; }
+.rows > li > .row { grid-column: 2; }
 .row { grid-template-columns: 96px 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
 .row .when, .row .m { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .m { text-align: right; color: var(--muted); }
@@ -178,6 +182,9 @@ header button.primary { margin-left: 4px; }
 
 /* to answer, answered */
 .asked { list-style: none; margin: 0; padding: 0; }
+.asked li.asked-pick { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; }
+.asked li.asked-pick > .pick { justify-self: center; }
+.asked li.asked-pick > button { grid-column: 2; }
 .asked li button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 110px minmax(0, 1fr) auto;
   gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .asked li button:hover, .asked li button.selected { background: var(--hover); }

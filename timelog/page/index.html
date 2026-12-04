@@ -51,7 +51,7 @@ try {
       <div class="zoom"><span id="range"></span><button id="zoom-out" disabled>Whole day</button></div>
     </div>
     <div class="chart" id="chart"></div>
-    <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it to inspect or change its card, or Ctrl/Cmd+click to add or remove it from the selection. Click categories to highlight them.</p>
+    <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it, or focus it and press Enter or Space, to inspect it. Use the checkboxes beside rows and stretches to select them; Ctrl/Cmd+click also toggles a row, and Shift+click selects a range in a list. Press Escape to clear the selection. Click categories to highlight them.</p>
   </section>
 
   <div class="cols">
@@ -74,9 +74,9 @@ try {
         <ul class="notes" id="notes"></ul>
       </section>
       <section class="card">
-        <h2>What Jira gets</h2>
+        <h2 id="worklogs-heading">What Jira gets</h2>
         <div class="table-wrap">
-          <table>
+          <table aria-labelledby="worklogs-heading">
             <thead><tr><th>Card</th><th>From</th><th>Time</th><th>Comment</th></tr></thead>
             <tbody id="worklogs"></tbody>
           </table>
@@ -85,7 +85,7 @@ try {
         <div class="actions"><button id="push-open-2" class="primary" hidden>Send to Jira…</button></div>
       </section>
     </div>
-    <div class="handle" id="handle" role="separator" aria-orientation="vertical" tabindex="0"
+    <div class="handle" id="handle" role="separator" aria-orientation="vertical" aria-controls="detail" tabindex="0"
          aria-label="Width of the panel: arrows to change it, Enter for wide or narrow"
          title="Drag to resize the panel, double-click for wide or narrow"></div>
     <aside class="card" id="detail">

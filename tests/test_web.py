@@ -385,6 +385,8 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     status, kind, body = call(server, "/")
     assert status == 200 and kind.startswith("text/html") and b"<title>timelog</title>" in body
     assert b'href="/assets/style.css"' in body and b'src="/assets/app.js"' in body
+    assert b'<table aria-labelledby="worklogs-heading">' in body
+    assert b'aria-controls="detail"' in body
     for path, content_type, marker in [
         ("/assets/style.css", "text/css", b":root"),
         ("/assets/app.js", "text/javascript", b'"use strict";'),
