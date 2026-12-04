@@ -51,13 +51,13 @@ try {
       <div class="zoom"><span id="range"></span><button id="zoom-out" disabled>Whole day</button></div>
     </div>
     <div class="chart" id="chart"></div>
-    <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it to inspect or change its card, or Ctrl/Cmd/Shift+click to pick it. Click categories to highlight them.</p>
+    <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it to inspect or change its card, or Ctrl/Cmd+click to add or remove it from the selection. Click categories to highlight them.</p>
   </section>
 
   <div class="cols">
     <div>
       <section class="card" id="asked-card" hidden>
-        <div class="card-head"><h2>To answer<span class="count" id="asked-count"></span></h2><button class="select-toggle" type="button" aria-pressed="false" title="Pick several stretches and give them one card">Select</button></div>
+        <div class="card-head"><h2>To answer<span class="count" id="asked-count"></span></h2></div>
         <ul class="asked" id="asked"></ul>
         <div id="answered-wrap" hidden>
           <h3 class="sub">Answered<span class="count" id="answered-count"></span></h3>
@@ -65,7 +65,7 @@ try {
         </div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button id="add-time" type="button" title="Time to add by hand: a talk, a call without activity">Add time</button><button class="select-toggle" type="button" aria-pressed="false" title="Pick several rows, whatever they are, and give them one card">Select rows</button></div>
+        <div class="card-head"><h2>Cards<span class="count" id="groups-count"></span></h2><button id="add-time" type="button" title="Time to add by hand: a talk, a call without activity">Add time</button></div>
         <div id="groups"></div>
         <div id="no-groups" class="empty" hidden></div>
       </section>
