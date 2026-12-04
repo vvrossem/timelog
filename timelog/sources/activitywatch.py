@@ -68,7 +68,7 @@ def combine(start, end, cards, me, events=()):
     open_calls = bucket_events(buckets, "web.tab.call", start, end)  # call tabs open, in front or not
     windows = bucket_events(buckets, "currentwindow", start, end)
     edits = bucket_events(buckets, "app.editor.activity", start, end)  # an editor watcher, if any
-    events = list(events) + prompts(turns, info) + agent_turns(turns, info) + calls(tabs, open_calls)
+    events = list(events) + prompts(turns, info) + agent_turns(turns, info) + calls(tabs, open_calls, cards)
     events += [model.Event(e["start"], None, False, "afk", "away", "activitywatch afk", "", until=e["end"])
                for e in afk if e.get("data", {}).get("status") == "afk"]
     here = [(e["start"], e["end"]) for e in afk if e.get("data", {}).get("status") == "not-afk"]
@@ -99,11 +99,11 @@ def clip(start, end, intervals):
 CALL_GAP = dt.timedelta(minutes=5)
 
 
-def calls(tabs, open_calls=()):
+def calls(tabs, open_calls=(), cards=None):
     """a lane per call: a tab playing sound that matches an `always_active` rule, focused or not. The
     watcher's `web.tab.call` bucket lists the call tabs open even behind another window, with or
     without sound (you present or speak while the others listen); its events have no `audible` flag,
-    being those"""
+    being those. A call whose title has a card key (the first one) counts for that card"""
     out = []
     heard = [{**t, "data": {**t.get("data", {}), "audible": True}} for t in open_calls]
     for t in sorted(list(tabs) + heard, key=lambda t: t["start"]):
@@ -117,6 +117,8 @@ def calls(tabs, open_calls=()):
         else:
             out.append(model.Event(t["start"], None, False, "call", "call", "activitywatch web", string,
                                    until=t["end"], keys=(name,)))
+        if cards and not out[-1].card:  # the title names it, as a tab's does
+            out[-1] = out[-1]._replace(card=model.card_of_text(data.get("title", ""), cards))
     return out
 
 
