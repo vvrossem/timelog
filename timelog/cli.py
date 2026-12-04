@@ -97,6 +97,8 @@ def cmd_config(a):
     print(json.dumps(config.SETTINGS, indent=1, ensure_ascii=False))
     for problem in [config.ERROR] * bool(config.ERROR) + config.PROBLEMS + detect.warnings(config.SETTINGS):
         print(f"# {problem}", file=sys.stderr)
+    if not os.path.exists(config.CONFIG):  # a first setup: the convention the agents' cards rely on
+        print(f"# Cards of agent sessions: {detect.CONVENTION}", file=sys.stderr)
     if not a.write:
         return
     if config.ERROR:  # not written over with the defaults

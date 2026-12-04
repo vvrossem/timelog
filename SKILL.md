@@ -13,7 +13,9 @@ Never run `timelog` without a command, nor `timelog review`: they ask the user q
 terminal, or open an editor, and wait. Use the commands below; they work on today, or on the day given after the command, e.g.
 `timelog day 2026-11-13`.
 
-Start with `timelog config`. From its `tracker`:
+Start with `timelog config`. When it prints the "Cards of agent sessions" note (no config file yet), tell the
+user that convention before anything else: a session counts on the first card their prompts name, and
+`TL:ABC-1` in a prompt moves it to another one. From its `tracker`:
 - no `site`: ask the user for it and leave Jira alone;
 - a `site` but no token (`timelog config` says so): use the Atlassian connector (cloudId = `site`)
   where the steps below say "connector";
