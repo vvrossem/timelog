@@ -221,6 +221,23 @@ def test_a_call_in_front_and_in_the_call_bucket_makes_one_call(aw):
     assert [(f"{e.when:%H:%M}", f"{e.until:%H:%M}") for e in out if e.kind == "call"] == [("10:00", "10:23")]
 
 
+def test_a_call_whose_title_has_a_card_key_counts_for_that_card(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    aw["web.tab.call"] = [aw_event("10:00", 25, url=meet, title="Meet - ABC-12 Weekly, then ABC-13")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("ABC-\\d+"), "me", [])
+    assert [(e.card, e.review, e.guessed) for e in out if e.kind == "call"] == [("ABC-12", False, False)]
+    entries, _breaks, _notes = timeline.build(out, [], at("18:00"))
+    assert [(e.task, f"{e.start:%H:%M}", f"{e.end:%H:%M}") for e in entries if "ABC" in e.task] == [
+        ("ABC-12", "10:00", "10:25")]
+
+
+def test_a_call_without_a_card_key_in_its_title_stays_to_answer(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    aw["web.tab.call"] = [aw_event("10:00", 25, url=meet, title="Meet - Weekly sync")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("ABC-\\d+"), "me", [])
+    assert [e.card for e in out if e.kind == "call"] == [None]
+
+
 def test_editing_takes_the_card_of_the_branch_or_is_named_after_the_repository(aw):
     aw["afkstatus"] = [aw_event("09:00", 30, status="not-afk")]
     aw["currentwindow"] = [aw_event("09:00", 30, app="Code", title="a.py - shop_odoo - Visual Studio Code")]

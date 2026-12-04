@@ -77,6 +77,9 @@ A piece shows a card when it's a PR (someone else's is a review), a Jira page, o
 branch with a card key, for 30 seconds or more. A shorter glance counts as a piece without a card,
 so passing through a tab makes no worklog. [Rules](#rules) are below.
 
+A call counts for the card its title names (the first card key, so a Meet invitation titled
+"ABC-12 Weekly" goes to ABC-12); without one it stays to answer, or a rule gives it.
+
 An agent's window is the one you prompted it from, or one titled like its session. Only the time
 between its turns counts there: reading its answer, writing the next prompt.
 
