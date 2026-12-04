@@ -51,7 +51,7 @@ overlap 09:40-09:50 on two cards, so 3h42 is logged over 3h32 of wall clock.
 
 | Lane | Recorded by | Its card |
 |---|---|---|
-| an agent session: its turns, from your prompt to its answer, subagents included | aw-watcher-agents | its folder's in `folder_cards`, else the first card its prompts name or a PR they link, for the whole session |
+| an agent session: its turns, from your prompt to its answer, subagents included | aw-watcher-agents | its folder's in `folder_cards`, else the first card its prompts name or a PR they link, for the whole session; a `TL:CARD` typed in a prompt moves it to that card from then on, until the next `TL:` (the one way to change card; other keys are references); a session whose prompts name none goes to `tracker.fallback_card`, when set |
 | you: the focused window while you're at the keyboard, and your calls (a Meet, Zoom or Teams tab playing sound) | aw-watcher-window, aw-watcher-afk, aw-watcher-web | below |
 
 An agent counts only while a turn runs. While it waits for your next prompt or for your approval

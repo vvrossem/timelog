@@ -7,6 +7,7 @@ title), a call's, or for an agent's prompt or turn its session's "title|/command
 matching rule's, or the title.
 
 A dropped event (the task `-`) keeps you present (no false gap) but gives no card any time.
+An agent's event still without a card after the rules goes to `tracker.fallback_card`, when set.
 """
 from . import config
 from . import model
@@ -39,5 +40,8 @@ def apply(events, sessions, rules=None):
         elif not e.card and card:
             card, review = model.split_review(card)
             e = e._replace(card=card, review=review, guessed=True)
+        elif not e.card and config.FALLBACK_CARD and model.is_agent_stream(e.stream):
+            # a session whose prompts named no card, and no rule gave one: the fallback card
+            e = e._replace(card=config.FALLBACK_CARD, review=False, guessed=True)
         out.append(e)
     return out

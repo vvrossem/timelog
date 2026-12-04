@@ -45,6 +45,7 @@ DEFAULTS = {
         "token_command": None,  # prints the API token, e.g. `lpass show XXXX -p`, when JIRA_API_TOKEN isn't set
         "tooling_card": None,  # training and tooling work
         "admin_card": None,  # timesheeting, catch-up
+        "fallback_card": None,  # an agent session whose prompts name no card is counted on it
         "retired_cards": [],  # never proposed, refused by `push` and the review
         "review_jql": None,  # cards offered for unattributed entries, e.g. the review queue
     },
@@ -198,6 +199,7 @@ ROUND_MODE = SETTINGS["timing"]["round_mode"] if SETTINGS["timing"]["round_mode"
 
 TRACKER = SETTINGS["tracker"]
 TOOLING_CARD = TRACKER["tooling_card"]
+FALLBACK_CARD = TRACKER["fallback_card"]
 RETIRED_CARDS = set(TRACKER["retired_cards"])
 # the host of the card pages: the configured site, or any Atlassian cloud site
 TRACKER_HOST = re.escape(TRACKER["site"]) if TRACKER["site"] else r"[\w-]+\.atlassian\.net"
