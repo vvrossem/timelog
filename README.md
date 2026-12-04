@@ -149,7 +149,8 @@ missing. Fill it in:
   "email": "you@example.com",
   "token_command": "pass show jira-token",
   "tooling_card": "TOOL-68",
-  "admin_card": "TOOL-69"
+  "admin_card": "TOOL-69",
+  "fallback_card": "TOOL-70"
  }
 }
 ```
@@ -301,10 +302,13 @@ time. [DESIGN.md](DESIGN.md#rules) has the other fields.
 
 ## Limitations
 
-- One Claude session per card: a session that moves to another card keeps logging on its first
-  one, so `/clear` between cards.
+- One Claude session per card, or move a session with `TL:ABC-1` in a prompt (`TL: ABC-1` too): it
+  counts on that card from that prompt on, until the next `TL:`. Without it, a session keeps its
+  first card: cards named later in its prompts (a link, a reference) never move it. A `TL:` in a
+  multi-line paste doesn't count; it wins over `folder_cards`.
 - A session's card is its folder's in `folder_cards`, else the first card its prompts name or the
-  card of a PR they link. Keys in a multi-line paste don't count.
+  card of a PR they link. Keys in a multi-line paste don't count. A session whose prompts name no card
+  goes to `tracker.fallback_card`, when set.
 - Sessions started with `/loop`, sessions in `ignored_folders` and cloud sessions aren't counted.
 
 ## Privacy
