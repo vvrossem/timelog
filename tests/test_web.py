@@ -384,6 +384,13 @@ def call(port, path, method="GET", host=None, body=None, headers=None):
 def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     status, kind, body = call(server, "/")
     assert status == 200 and kind.startswith("text/html") and b"<title>timelog</title>" in body
+    assert b'href="/assets/style.css"' in body and b'src="/assets/app.js"' in body
+    for path, content_type, marker in [
+        ("/assets/style.css", "text/css", b":root"),
+        ("/assets/app.js", "text/javascript", b'"use strict";'),
+    ]:
+        status, kind, body = call(server, path)
+        assert status == 200 and kind.startswith(content_type) and marker in body
     status, kind, body = call(server, f"/api/day?date={DATE}")
     assert status == 200 and kind.startswith("application/json")
     question = json.loads(body)["questions"][1]
@@ -407,6 +414,7 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     ("/api/search?q=a", "GET", None, None, 400),
     ("/api/search?q=invoice", "GET", None, None, 503),  # Jira isn't set up
     ("/nope", "GET", None, None, 404),
+    ("/assets/missing.js", "GET", None, None, 404),
     ("/api/day", "GET", "evil.example:5610", None, 403),
     ("/api/answer", "POST", None, {"Origin": "https://evil.example"}, 403),
     ("/api/answer", "POST", None, {"Origin": ""}, 403),

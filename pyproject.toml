@@ -17,4 +17,4 @@ timelog = "timelog.cli:main"
 packages = ["timelog", "timelog.sources"]
 
 [tool.setuptools.package-data]
-timelog = ["page/*.html"]
+timelog = ["page/*.html", "page/*.css", "page/*.js"]
