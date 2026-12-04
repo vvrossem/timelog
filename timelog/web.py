@@ -190,7 +190,8 @@ def day_view(date, built):
         "bounds": span(*bounds) if bounds else None,
         "lanes": ["you", *agents],
         "entries": [{**span(e.start, e.end), "n": n, "task": e.task, "minutes": daily.minutes(e),
-                     "lane": model.lane_of(e.streams), "kind": kind_of(e), "sources": cli.sources_of(e),
+                     "lane": model.lane_of(e.streams), "kind": kind_of(e), "source": e.source,
+                     "sources": cli.sources_of(e),
                      "comment": daily.comment_of(day, e.task) or "", "default": e.task not in day["comments"]}
                     for n, e in shown],
         "gaps": [{**span(a, b), "question": next((i for i, (_row, q) in enumerate(built["asked"])
@@ -529,6 +530,12 @@ def date_of(query):
     return date.isoformat()
 
 
+PAGE_ASSETS = {
+    "/assets/app.js": ("app.js", "text/javascript"),
+    "/assets/style.css": ("style.css", "text/css"),
+}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     built = {}  # the last day built, by date: entry N and question I are the ones the page shows
     lock = threading.Lock()  # one build or change at a time; /api/progress answers meanwhile
@@ -555,8 +562,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
-                         "style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -580,6 +587,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if url.path == "/":
                 return self.send(200, importlib.resources.files("timelog").joinpath("page/index.html").read_bytes(),
                                  "text/html")
+            if url.path in PAGE_ASSETS:
+                filename, kind = PAGE_ASSETS[url.path]
+                asset = importlib.resources.files("timelog").joinpath("page", filename).read_bytes()
+                return self.send(200, asset, kind)
             if url.path == "/api/pending":  # not under busy(): the day can be read meanwhile
                 return self.send(200, {"days": pending_view()})
             if url.path == "/api/progress":

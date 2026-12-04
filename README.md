@@ -319,6 +319,20 @@ prompts.
 
 ## Development
 
+After installing `pre-commit`, enable the Git hook once:
+
+```sh
+pre-commit install
+```
+
+Run all hooks manually with:
+
+```sh
+pre-commit run --all-files
+```
+
+Run the test suite directly with:
+
 ```sh
 python3 -m pytest -q -p no:cacheprovider
 ```

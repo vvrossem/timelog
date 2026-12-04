@@ -40,4 +40,3 @@ def aw(monkeypatch):
 
     monkeypatch.setattr(activitywatch, "fetch", fetch)
     return store
-
