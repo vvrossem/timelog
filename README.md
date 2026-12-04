@@ -105,7 +105,9 @@ spent on its Jira page while the agent worked isn't added on top. The day is mad
 ## Install
 
 You need ActivityWatch with its AFK and window watchers, plus
-[aw-watcher-web](https://github.com/ActivityWatch/aw-watcher-web) for browser tabs and calls, and
+[aw-watcher-web](https://github.com/ActivityWatch/aw-watcher-web) for browser tabs and calls (to keep
+counting a Meet, Zoom or Teams call while its tab is behind another window, build it with the
+[patch](watcher-web/README.md) in this repo), and
 [aw-watcher-agents](https://github.com/vvrossem/aw-watcher-agents) for Claude Code or GitHub Copilot
 (with its Copilot poller).
 ActivityWatch records from the day you install it, so set it up before the first day you want to
