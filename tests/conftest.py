@@ -25,7 +25,8 @@ def aw(monkeypatch):
     """a fake aw-server: set aw[<bucket type>] to its events"""
     store = {}
     buckets = {"agents_h": {"type": "agent.turn", "hostname": "h"}, "afk_h": {"type": "afkstatus", "hostname": "h"},
-               "web_h": {"type": "web.tab.current", "hostname": "h"}, "win_h": {"type": "currentwindow", "hostname": "h"},
+               "web_h": {"type": "web.tab.current", "hostname": "h"},
+               "call_h": {"type": "web.tab.call", "hostname": "h"}, "win_h": {"type": "currentwindow", "hostname": "h"},
                "edit_h": {"type": "app.editor.activity", "hostname": "h"},
                "other_x": {"type": "agent.turn", "hostname": "x"}}
 
