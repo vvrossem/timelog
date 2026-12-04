@@ -24,7 +24,7 @@ Start with `timelog config`. From its `tracker`:
 
 **1. Build.** `timelog fetch`, then `timelog day`, and show
 the entries. If `timelog config` reports something missing, carry on and ask about it first in
-step 2. Look for sessions whose prompts moved to other cards: they're all on their first card.
+step 2. A session moves to another card only with `TL:CARD` in a prompt, until the next `TL:`; look for sessions whose prompts moved to other cards without one: they're all on their first card.
 
 Connector: `timelog cards`, then `searchJiraIssuesUsingJql` with `key in (<keys>)` (fields
 `summary`, `status`), and `tracker.review_jql` if set (field `summary`). Write both to
