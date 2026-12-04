@@ -45,6 +45,25 @@ def test_rules_attribute_events_without_card():
         ("focus", "ABC-644", True, True, ("Slack - sales (Channel)",)), ("focus", "ABC-1", False, False, ("y",))]
 
 
+def test_an_agent_session_without_card_goes_to_the_fallback_card(monkeypatch):
+    monkeypatch.setattr(config, "FALLBACK_CARD", "MNT-155")
+    config_rules = [{"regex": "^timelog", "card": "TOOL-68"}]
+    sessions = {"s1": {"title": "timelog fix"}, "s2": {"title": "invoices"}}
+    events = [prompt("09:00", None, "claude s1"), ev("09:01", None, "claude s2"), ev("09:30", "ABC-1", "claude s3"),
+              mine("09:40", None, text="Q4 planning.ods"), mine("09:50", None, text="timelog - x")]
+    out = attribution.apply(events, sessions, config_rules)
+    # a rule on the session's title wins; yours, a card named, and your own windows are left alone
+    assert [(e.stream, e.card, e.guessed) for e in out] == [
+        ("claude s1", "TOOL-68", True), ("claude s2", "MNT-155", True), ("claude s3", "ABC-1", False),
+        ("me focus", None, False), ("me focus", "TOOL-68", True)]
+
+
+def test_without_a_fallback_card_an_agent_session_without_card_stays_without(monkeypatch):
+    monkeypatch.setattr(config, "FALLBACK_CARD", None)
+    out = attribution.apply([ev("09:01", None, "claude s2")], {})
+    assert [e.card for e in out] == [None]
+
+
 def test_set_adds_a_rule_only_with_a_bang(days, monkeypatch, capsys):
     events = attribution.apply([mine("09:00", None, text="timelog - x"), ev("10:00", "ABC-1")], {}, [])
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)

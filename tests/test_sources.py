@@ -54,6 +54,37 @@ def test_a_session_keeps_the_first_card_its_prompts_give(aw, monkeypatch):
     assert not any(e.stream in ("claude sesseeee", "claude sessffff") for e in out)
 
 
+def test_tl_moves_a_session_to_a_card_until_the_next_tl(aw, monkeypatch):
+    aw["agent.turn"] = [
+        turn("09:00", 10, "s1", "work on ABC-1"),
+        # keys and a PR named later are references: no move
+        turn("09:15", 10, "s1", "link it to ABC-2, see https://github.com/o/r/pull/7"),
+        turn("09:30", 10, "s1", "now TL:ABC-3 please"),
+        turn("09:45", 10, "s1", "and compare with ABC-1"),
+        turn("10:00", 10, "s1", "TL: ABC-4"),  # a space after the colon is fine
+        # not marks: a multi-line paste, a card the prefixes don't know, a word ending with tl:
+        turn("10:15", 10, "s1", '"""\n<pasted_content id="a1">\nTL:ABC-5\n</pasted_content id="a1">\n"""'),
+        turn("10:30", 10, "s1", "TL:XYZ-9 and ABC-6 until:ABC-7"),
+        turn("10:45", 10, "s1", "TL:ABC-1")]
+    monkeypatch.setattr(model, "pr_info", lambda repo, n: {"headRefName": "ABC-2-fix", "author": {"login": "me"}})
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile(r"ABC-\d+"), "me")
+    assert [(f"{e.when:%H:%M}", e.card) for e in out if e.kind == "claude"] == [
+        ("09:00", "ABC-1"), ("09:15", "ABC-1"), ("09:30", "ABC-3"), ("09:45", "ABC-3"), ("10:00", "ABC-4"),
+        ("10:15", "ABC-4"), ("10:30", "ABC-4"), ("10:45", "ABC-1")]
+    assert [e.card for e in out if e.kind == "aw-agent"] == [e.card for e in out if e.kind == "claude"]
+
+
+def test_tl_wins_over_the_card_of_a_folder_and_a_window_has_the_card_of_its_time(aw, monkeypatch):
+    monkeypatch.setattr(config, "FOLDER_CARDS", [("shop_odoo", "ABC-1")])
+    aw["agent.turn"] = [turn("09:00", 10, "s1", "invoice export", title="Invoice export to the bank", cwd="/w/shop_odoo"),
+                        turn("09:30", 10, "s1", "TL:ABC-2", cwd="/w/shop_odoo")]
+    aw["currentwindow"] = [aw_event("09:15", 5, app="Code", title="Invoice export … - shop_odoo - Visual Studio Code"),
+                           aw_event("09:45", 5, app="Code", title="Invoice export … - shop_odoo - Visual Studio Code")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile(r"ABC-\d+"), "me")
+    assert [(f"{e.when:%H:%M}", e.card) for e in out if e.kind == "claude"] == [("09:00", "ABC-1"), ("09:30", "ABC-2")]
+    assert [(f"{e.when:%H:%M}", e.card) for e in out if e.kind == "focus"] == [("09:15", "ABC-1"), ("09:45", "ABC-2")]
+
+
 def test_activitywatch_turns_take_the_card_of_their_session(aw):
     aw["agent.turn"] = [turn("09:00", 40, "s1", "work on A"),
                         aw_event("09:05", 50, session_id="s1", subagent_id="sub12345abc", description="research",

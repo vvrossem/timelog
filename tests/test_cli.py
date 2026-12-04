@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from timelog import cli, config, detect, reviewing, style
-from helpers import MONDAY, PARSE_DATE
+from helpers import MONDAY, PARSE_DATE, ns
 
 
 def test_config_merges_the_defaults_and_reports_problems():
@@ -22,6 +22,16 @@ def test_config_merges_the_defaults_and_reports_problems():
         "your_time_during_agent_turns: False is not one of other_cards, calls"]
     assert config.problems({"timing": {"round_mode": "down"}}) == ["timing.round_mode: down is not one of nearest, up"]
     assert config.problems({}) == []
+
+
+def test_config_tells_the_card_convention_to_a_first_setup_only(days, capsys):
+    cli.cmd_config(ns())  # no config file yet
+    assert "Cards of agent sessions:" in capsys.readouterr().err
+    assert "TL:ABC-1" in detect.CONVENTION and "first card" in detect.CONVENTION
+    cli.cmd_config(ns(write=True))  # writes the file...
+    capsys.readouterr()
+    cli.cmd_config(ns())  # ...and the convention isn't repeated
+    assert "Cards of agent sessions:" not in capsys.readouterr().err
 
 
 def test_the_setup_check_names_what_a_blank_config_lacks(monkeypatch):

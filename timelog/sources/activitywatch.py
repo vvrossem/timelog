@@ -130,13 +130,14 @@ def my_lane(segments, tabs, edits, cards, me, info, working):
         session = session_of(title, titles) if "code" in app.lower() else None
         title = whole_title(title, info[session]["title"]) if session else title
         # its session's card, even when its turns were on an earlier day
-        told = info[session]["card"] if session in working else None
+        told_in = info[session] if session in working else None
         mine_tabs = [t for t in tabs if t["start"] < s1 and t["end"] > s0] if browsing else []
         # an editor's heartbeats run on a little after you leave it: not over the browser
         mine_edits = [] if browsing else [e for e in edits if e["start"] < s1 and e["end"] > s0
                                           and editor_place(e.get("data", {}))[0]]
         cuts = sorted({s0, s1} | {x for i in mine_tabs + mine_edits for x in (i["start"], i["end"]) if s0 < x < s1})
         for a, b in zip(cuts, cuts[1:]):
+            told = session_card(told_in, a) if told_in else None  # its card when you were there
             kind, card, review, source, text = evidence(
                 title, told, covering(mine_tabs, a), covering(mine_edits, a), cards, me)
             last = out[-1] if out else None
@@ -210,12 +211,13 @@ def agent_stream(t):
 
 def sessions(turns, cards, me):
     """per session (the first 8 characters of its id): its card, its folder's in folder_cards, else
-    the first one its prompts give, kept for the whole session (DESIGN.md); its title; the slash
-    command it started with; and whether it's a /loop, whose turns aren't work you did"""
+    the first one its prompts give, kept for the whole session (DESIGN.md); `marks`, (when, card)
+    of each `TL:CARD` in a prompt, which moves the session to that card from then on; its title; the
+    slash command it started with; and whether it's a /loop, whose turns aren't work you did"""
     out = {}
     for t in sorted(turns, key=lambda t: t["start"]):
         data = t.get("data", {})
-        empty = {"card": None, "title": "", "command": "", "loop": False, "prompted": False}
+        empty = {"card": None, "marks": [], "title": "", "command": "", "loop": False, "prompted": False}
         info = out.setdefault(session_of_turn(t), empty)
         info["title"] = data.get("title") or info["title"]
         if data.get("trigger") not in ("human", "command"):
@@ -226,6 +228,9 @@ def sessions(turns, cards, me):
             m = COMMAND.search(text) if data["trigger"] == "command" else None
             command = data.get("command") or (m.group(1) if m else "")
             info.update(prompted=True, command=command, loop=command == "/loop")
+        mark = explicit_card(text, cards)
+        if mark and (not info["marks"] or info["marks"][-1][1] != mark):
+            info["marks"].append((t["start"], mark))
         folder = config.folder_card(data.get("cwd"))
         if folder:
             info["card"] = model.split_review(folder)
@@ -234,6 +239,26 @@ def sessions(turns, cards, me):
     return out
 
 
+def explicit_card(text, cards):
+    """(card, review) of the first `TL:CARD` you typed in a prompt, as `TL:ABC-1`: the one way to move
+    a session to another card (DESIGN.md). Other keys, PRs and a multi-line paste never do"""
+    typed = PASTED.sub(" ", text)
+    for m in TL_MARK.finditer(typed):
+        card = model.card_of_text(m.group(1), cards)
+        if card:
+            return (card, False)
+    return None
+
+
+def session_card(info, when):
+    """(card, review) of a session at `when`: the card of the last `TL:CARD` of its prompts by then,
+    else its own card: its folder's, or the first one its prompts name"""
+    marked = [card for since, card in info["marks"] if since <= when]
+    return marked[-1] if marked else info["card"]
+
+
+# `TL:ABC-1` (or `TL: ABC-1`): from this prompt on, the session counts on that card, until the next `TL:`
+TL_MARK = re.compile(r"(?<![\w])TL:\s*([A-Za-z][A-Za-z0-9]*-\d+)")
 # a multi-line paste; prompts recorded before the watcher kept them whole lose the closing tag
 PASTED = re.compile(r"<pasted_content[^>]*>.*?(?:</pasted_content[^>]*>|\Z)", re.S)
 
@@ -264,7 +289,7 @@ def prompts(turns, info):
         if data.get("trigger") not in ("human", "command") or data.get("continued"):
             continue
         session = session_of_turn(t)
-        card, review = info[session]["card"] or (None, False)
+        card, review = session_card(info[session], t["start"]) or (None, False)
         stream = agent_stream(t)
         out.append(model.Event(t["start"], card, review, stream, "claude",
                                f"{stream} {data.get('project', '')}", (data.get("prompt") or "")[:200],
@@ -293,7 +318,7 @@ def agent_turns(turns, info):
     for t in turns:
         data = t.get("data", {})
         session = agent_stream(t)
-        card, review = info[session_of_turn(t)]["card"] or (None, False)
+        card, review = session_card(info[session_of_turn(t)], t["start"]) or (None, False)
         if data.get("subagent_id"):
             stream, text = f"{session}/{data['subagent_id'][:8]}", data.get("description", "")
         else:
