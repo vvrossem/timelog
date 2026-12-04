@@ -317,12 +317,22 @@ function drawChart() {
       }
       for (const g of view.gaps.filter(inRange)) {
         const r = el("svg:rect", { x: x(g.start) + 0.75, y: y + 0.75, width: Math.max(x(g.end) - x(g.start) - 1.5, 1),
-                                   height: rowH - 1.5, rx: 3, tabindex: 0, class: "gapmark" + (faded("gap") ? " faded" : ""),
+                                   height: rowH - 1.5, rx: 3, class: "gapmark" + (faded("gap") ? " faded" : ""),
                                    style: "fill: transparent; stroke: var(--todo); stroke-width: 1.5; stroke-dasharray: 4 3" });
         if (g.question !== null) {
+          r.setAttribute("role", "button");
+          r.setAttribute("tabindex", "0");
+          r.setAttribute("aria-label", `Nothing active ${hhmm(g.start)}-${hhmm(g.end)}`);
           r.setAttribute("data-q", g.question);
           r.addEventListener("click", (ev) => { if (!dragged) pickOr(ev, "q", g.question, () => showQuestion(g.question)); });
-          r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") pickOr(ev, "q", g.question, () => showQuestion(g.question)); });
+          r.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              pickOr(ev, "q", g.question, () => showQuestion(g.question));
+            }
+          });
+        } else {
+          r.setAttribute("aria-hidden", "true");
         }
         r.append(el("svg:title", {}, `nothing active ${hhmm(g.start)}-${hhmm(g.end)}`));
         svg.append(r);
@@ -330,7 +340,7 @@ function drawChart() {
     }
     for (const e of view.entries.filter((e) => e.lane === lane && inRange(e))) {
       const r = el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
-                                 class: "bar" + (faded(e.kind) ? " faded" : ""), tabindex: 0,
+                                 class: "bar" + (faded(e.kind) ? " faded" : ""), role: "button", tabindex: 0,
                                  style: `fill: var(${COLORS[e.kind]})`, "data-n": e.n,
                                  "aria-label": `${e.task}, ${e.lane}, ${hhmm(e.start)}-${hhmm(e.end)}, ${e.minutes} min, ${e.sources || sourceLabel(e)}` });
       r.addEventListener("pointerenter", (ev) => showChartTooltip(e, ev, r));
@@ -340,7 +350,8 @@ function drawChart() {
       r.addEventListener("blur", hideChartTooltip);
       r.addEventListener("click", (ev) => { hideChartTooltip(); if (!dragged) pickEntry(ev, e.n); });
       r.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
           hideChartTooltip();
           pickEntry(ev, e.n);
         }
@@ -420,11 +431,19 @@ function drawAsked() {
     button.append(el("span", { class: "when" }, `${hhmm(q.start)}-${hhmm(q.end)}`),
                   el("span", { class: "name" }, q.name ? `${q.kind} · ${q.name}` : q.kind),
                   el("span", { class: "dim" }, q.span.split(" · ")[1] || ""));
-    button.setAttribute("aria-pressed", String(pickedQ.has(q.id)));
     button.classList.toggle("picked", pickedQ.has(q.id));
     button.addEventListener("click", (ev) => pickOr(ev, "q", q.id, () => showQuestion(q.id)));
-    const li = el("li");
-    li.append(button);
+    const pick = el("input", {
+      type: "checkbox", class: "pick", "data-pick-question": q.id,
+      "aria-label": `Select stretch ${q.kind}${q.name ? `, ${q.name}` : ""}, ${hhmm(q.start)}-${hhmm(q.end)}`,
+    });
+    pick.checked = pickedQ.has(q.id);
+    pick.addEventListener("change", () => {
+      anchor = { kind: "q", id: q.id };
+      togglePickQ(q.id);
+    });
+    const li = el("li", { class: "asked-pick" });
+    li.append(pick, button);
     return li;
   }));
   if (n === 0) $("asked").replaceChildren(el("li", { class: "dim" }, "Nothing left to answer."));
@@ -446,17 +465,25 @@ function drawAsked() {
 const LANE_KINDS = { agent: "agent", call: "call", todo: "todo", work: "work" };
 
 function rowButton(r) {
+  const pick = el("input", {
+    type: "checkbox", class: "pick", "data-pick-row": r.id,
+    "aria-label": `Select ${r.lane} row for ${r.task} at ${hhmm(r.start)}-${hhmm(r.end)}`,
+  });
+  pick.checked = picked.has(r.id);
+  pick.addEventListener("change", () => {
+    anchor = { kind: "row", id: r.id };
+    togglePick(r.id);
+  });
   const button = el("button", { class: "row", type: "button", "data-row": r.id,
                                 title: `${r.task} · ${hhmm(r.start)}-${hhmm(r.end)} · ${r.minutes} min` });
   button.append(el("span", { class: "when" }, `${hhmm(r.start)}-${hhmm(r.end)}`),
                 el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
                 el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
                 el("span", { class: "m" }, fmt(r.minutes)));
-  button.setAttribute("aria-pressed", String(picked.has(r.id)));
   button.classList.toggle("picked", picked.has(r.id));
   button.addEventListener("click", (ev) => pickOr(ev, "row", r.id, () => openRow(r)));
-  const li = el("li");
-  li.append(button);
+  const li = el("li", { class: "row-item" });
+  li.append(pick, button);
   return li;
 }
 
@@ -510,16 +537,28 @@ function togglePickQ(id) {
 
 // what is picked, shown as such on the rows and the questions
 function markPicks() {
+  for (const node of document.querySelectorAll("[data-pick-row]")) {
+    node.checked = picked.has(Number(node.dataset.pickRow));
+  }
+  for (const node of document.querySelectorAll("[data-pick-question]")) {
+    node.checked = pickedQ.has(Number(node.dataset.pickQuestion));
+  }
   for (const node of document.querySelectorAll("[data-row]")) {
     const on = picked.has(Number(node.dataset.row));
     node.classList.toggle("picked", on);
-    node.setAttribute("aria-pressed", String(on));
   }
   for (const node of document.querySelectorAll("[data-q]")) {
     const on = pickedQ.has(Number(node.dataset.q));
     node.classList.toggle("picked", on);
-    node.setAttribute("aria-pressed", String(on));
   }
+}
+
+function clearPicks() {
+  const hadPicks = picked.size > 0 || pickedQ.size > 0;
+  picked.clear();
+  pickedQ.clear();
+  anchor = null;
+  return hadPicks;
 }
 
 // time added by hand: a card, from when to when, and a comment
@@ -594,7 +633,7 @@ function showQuestionSelection() {
     showSelection();
   });
   const clear = el("button", { type: "button" }, "Clear");
-  clear.addEventListener("click", () => { pickedQ.clear(); showSelection(); });
+  clear.addEventListener("click", () => { clearPicks(); showSelection(); });
   tools.append(all, clear);
   body.append(head, tools);
   const list = el("ul", { class: "pieces" });
@@ -641,7 +680,7 @@ function showSelection() {
   tools.append(without);
   if (rows.length) {
     const clear = el("button", { type: "button" }, "Clear");
-    clear.addEventListener("click", () => { picked.clear(); showSelection(); });
+    clear.addEventListener("click", () => { clearPicks(); showSelection(); });
     tools.append(clear);
   }
   if (!rows.length) {
@@ -1608,6 +1647,16 @@ $("zoom-out").addEventListener("click", () => setZoom(null));
 $("push-open").addEventListener("click", () => view && showPlan());
 $("push-open-2").addEventListener("click", () => view && showPlan());
 $("todo-badge").addEventListener("click", () => view && view.questions.length && showQuestion(view.questions[0].id));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || ev.defaultPrevented) return;
+  const target = ev.target;
+  if (target instanceof Element && target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  if (!clearPicks()) return;
+  ev.preventDefault();
+  markPicks();
+  hideChartTooltip();
+  showNothing();
+});
 let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => view && drawChart(), 100); });
 
