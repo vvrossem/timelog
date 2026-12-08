@@ -762,3 +762,48 @@ def test_a_stretch_with_nothing_active_cannot_be_merged(built):
     with pytest.raises(web.Invalid, match="only your own stretches"):
         web.merge_stretches(DATE, b, {"questions": [{"question": gap["id"], "start": gap["start"]},
                                                     {"question": window_q["id"], "start": window_q["start"]}]})
+
+
+def row_entries(task):
+    """the `entries` of a request for the entries of a card, on the day just read"""
+    b = web.build(DATE)
+    return b, [{"n": n, "start": e.start.isoformat()} for n, e in enumerate(b["day"]["entries"], 1) if e.task == task]
+
+
+def test_stretches_are_added_to_the_card_of_a_row_picked_with_them(merged):
+    b, ask = asking("10:00", "13:00")
+    web.set_entries(DATE, b, {"entries": [{"n": 1, "start": b["day"]["entries"][0].start.isoformat()}], "task": "ABC-1"})  # the agent's
+    web.Handler.built.clear()
+    web.answer(DATE, *asking("10:50")[:1], {**asking("10:50")[1][0], "task": "DEF-2"})  # a row of DEF-2 to add to
+    b, ask = asking("10:00", "13:00")
+    _b, rows = row_entries("DEF-2")
+    assert web.merge_stretches(DATE, b, {"questions": ask, "entries": rows}) == 2
+    assert [(e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"] == [
+        ("DEF-2", "10:00"), ("DEF-2", "10:50"), ("DEF-2", "13:00")]
+    assert stretches() == []
+    web.Handler.built.clear()  # the answers hold when the day is built again
+    assert [e["task"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"] == ["DEF-2"] * 3
+
+
+def test_one_stretch_is_enough_to_add_to_a_row(merged):
+    b, ask = asking("10:50")
+    web.answer(DATE, b, {**ask[0], "task": "DEF-2"})
+    b, ask = asking("13:00")
+    _b, rows = row_entries("DEF-2")
+    assert web.merge_stretches(DATE, b, {"questions": ask, "entries": rows}) == 1
+
+
+def test_stretches_are_not_added_to_rows_of_several_cards_or_none(merged):
+    b, ask = asking("10:50")
+    web.answer(DATE, b, {**ask[0], "task": "DEF-2"})
+    b, ask = asking("13:00")
+    _b, def_rows = row_entries("DEF-2")
+    _b, agent = row_entries("?")  # a stretch still to answer: no card
+    with pytest.raises(web.Invalid, match="rows of one card"):
+        web.merge_stretches(DATE, b, {"questions": ask, "entries": agent})
+    other = [{"n": 1, "start": b["day"]["entries"][0].start.isoformat()}]  # the agent's, on ABC-1 or none
+    with pytest.raises(web.Invalid, match="rows of one card"):
+        web.merge_stretches(DATE, b, {"questions": ask, "entries": def_rows + [{"n": 2, "start": b["day"]["entries"][1].start.isoformat()}]})
+    with pytest.raises(web.Stale):
+        web.merge_stretches(DATE, b, {"questions": ask, "entries": [{"n": 1, "start": at("08:00").isoformat()}]})
+    assert other

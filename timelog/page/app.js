@@ -520,16 +520,12 @@ function pickEntry(ev, n) {
 
 // the rows picked, to give them one card whatever they hold
 function togglePick(id) {
-  if (pickedQ.size) status("The stretches picked were let go: rows and stretches are picked apart");
-  pickedQ.clear();
   if (picked.has(id)) picked.delete(id);
   else picked.add(id);
   showSelection();
 }
 
 function togglePickQ(id) {
-  if (picked.size) status("The rows picked were let go: rows and stretches are picked apart");
-  picked.clear();
   if (pickedQ.has(id)) pickedQ.delete(id);
   else pickedQ.add(id);
   showSelection();
@@ -635,25 +631,37 @@ function showQuestionSelection() {
   const clear = el("button", { type: "button" }, "Clear");
   clear.addEventListener("click", () => { clearPicks(); showSelection(); });
   tools.append(all, clear);
-  const mergeable = asked.length >= 2 && asked.every((q) => !q.gap && !q.kind.startsWith("agent"));
+  // rows picked along with the stretches: the stretches' time is added to their card, when they all have the same
+  const rows = [...picked].map(rowOf).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start));
+  const cards = [...new Set(rows.map((r) => r.task))];
+  const target = rows.length && cards.length === 1 && cards[0] !== "?" && !cards[0].startsWith("? ") ? cards[0] : null;
+  const rowEntries = rows.flatMap((r) => r.entries).map((n) => view.entries.find((e) => e.n === n)).filter(Boolean);
+  const ownStretches = asked.every((q) => !q.gap && !q.kind.startsWith("agent"));
+  const mergeable = rows.length ? Boolean(target) && ownStretches && asked.length >= 1 : asked.length >= 2 && ownStretches;
   const merge = el("button", { type: "button", class: "primary",
-                               title: "One stretch to answer instead of these: your own stretches, with a card or not yet" }, "Merge");
+                               title: target ? "The time of these stretches goes to " + target : "One stretch to answer instead of these: your own stretches" },
+                   target ? "Merge into " + target : "Merge");
   merge.disabled = !mergeable;
   merge.addEventListener("click", async () => {
     merge.disabled = true;
-    const done = await post("/api/merge", { questions: asked.map((q) => ({ question: q.id, start: q.start })) });
+    const payload = { questions: asked.map((q) => ({ question: q.id, start: q.start })) };
+    if (rows.length) payload.entries = rowEntries.map((e) => ({ n: e.n, start: e.start }));
+    const done = await post("/api/merge", payload);
     if (done.error) { status(done.error, true); merge.disabled = false; return; }
     if (done.stale) return;
-    saved = { text: `${done.body.changed} stretches merged into one`, locate: () => null };
+    const n = done.body.changed;
+    saved = { text: rows.length ? `${n} stretch${n > 1 ? "es" : ""} added to ${target}` : `${n} stretches merged into one`, locate: () => null };
     clearPicks();
     if (!(await load(view.date, true))) return;
     status("Saved: " + saved.text);
+    if (rows.length) return showNothing();
     const first = asked[0].start;
     const merged = view.questions.find((q) => q.start <= first && q.end >= first) || view.questions.find((q) => q.start >= first);
     if (merged) showQuestion(merged.id); else showNothing();
   });
   tools.append(merge);
-  if (asked.length >= 2 && !mergeable) tools.append(el("span", { class: "dim" }, "Only your own stretches can be merged."));
+  if (rows.length && !target) tools.append(el("span", { class: "dim" }, "Pick rows of one card to add the stretches to it."));
+  else if (!rows.length && asked.length >= 2 && !mergeable) tools.append(el("span", { class: "dim" }, "Only your own stretches can be merged."));
   body.append(head, tools);
   const list = el("ul", { class: "pieces" });
   for (const q of asked) {
@@ -663,6 +671,17 @@ function showQuestionSelection() {
     list.append(li);
   }
   body.append(list);
+  if (rows.length) {  // a row of a card picked along: the card is that row's, no other to give
+    body.append(el("h3", { class: "sub" }, rows.length === 1 ? "With this row" : "With these rows"));
+    const held = el("ul", { class: "pieces" });
+    for (const r of rows) {
+      const li = el("li");
+      li.append(el("span", { class: "m" }, fmt(r.minutes)), el("span", { class: "what" }, `${hhmm(r.start)}-${hhmm(r.end)} ${r.task === "?" ? "no card" : r.task}`));
+      held.append(li);
+    }
+    body.append(held);
+    return;
+  }
   const options = [];
   for (const q of asked) for (const o of q.options) if (!options.some((x) => x.task === o.task)) options.push(o);
   const wrap = el("div", { class: "form" });

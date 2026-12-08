@@ -397,9 +397,11 @@ def merge_stretches(date, built, body):
     (of the earliest), which the review groups however far apart they are. Kept as renames, so that it holds when the
     day is built again. Returns how many stretches it gathered"""
     rows = stretch_rows(built, body)
+    day = built["day"]
+    if body.get("entries"):  # with a row that has its card: the stretches' time goes to it
+        return merge_into_row(date, built, body, rows)
     if len(rows) < 2:
         raise Invalid("two stretches at least")
-    day = built["day"]
     numbers = [n for row in rows for n in (row.indices or (row.index,))]
     start = min(day["entries"][n - 1].start for n in numbers)
     task = f"{config.MERGED} {start:%H:%M}"
@@ -407,6 +409,24 @@ def merge_stretches(date, built, body):
     if renames:
         daily.correct(day, renames, set())
         reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return len(rows)
+
+
+def merge_into_row(date, built, body, rows):
+    """adds stretches to answer to the card of the rows (`entries`, as /api/set reads them) picked with them: the
+    rows must all have the same card. Returns how many stretches it gave it"""
+    day = built["day"]
+    tasks = set()
+    for item in body["entries"]:
+        n = item.get("n") if isinstance(item, dict) else None
+        if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
+                or day["entries"][n - 1].start.isoformat() != item.get("start"):
+            raise Stale("the day changed since the page read it: refresh")
+        tasks.add(day["entries"][n - 1].task)
+    if len(tasks) != 1 or model.is_unattributed(next(iter(tasks))):
+        raise Invalid("pick rows of one card to add the stretches to")
+    task = next(iter(tasks))
+    reviewing.apply_answers(argparse.Namespace(date=date), day, built["events"], [(row, task) for row in rows])
     return len(rows)
 
 
