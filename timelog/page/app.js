@@ -706,6 +706,7 @@ function showSelection() {
   }
   wrap.append(editForm(entries, [], "", () => false, "Drop them", { options: options.slice(0, 6), withComment: true }).form);
   body.append(wrap);
+  body.append(withForm(splitForm(entries, () => false)));
 }
 
 // a card's block: its key, Jira summary, time and comment, then its rows; the rows without a card first
@@ -1257,6 +1258,97 @@ async function showEntry(n) {
   wrap.append(el("h3", { class: "sub" }, entry.task === "?" ? "Its card" : "Change its card"));
   wrap.append(editForm([e], entry.scopes, entry.task === "?" ? "" : entry.task).form);
   body.append(wrap);
+  if (e && entry.minutes > 1) body.append(withForm(splitForm([e])));
+}
+
+// a node in a block of the panel, as its forms are
+function withForm(node) {
+  const box = el("div", { class: "form" });
+  box.append(node);
+  return box;
+}
+
+// time merged by mistake into entries: from when to when, within the entries you tick, takes another card
+function splitForm(entries, reopen = reopenEntry) {
+  const wrap = el("details", { class: "split" });
+  wrap.append(el("summary", {}, "Give part of this time another card"));
+  wrap.append(el("p", { class: "dim" }, "Tick the entries, say from when to when: within them, that time takes the card you pick and the rest of each keeps its card."));
+  const name = (e) => (e.task === "?" || e.task.startsWith("? ") ? "no card" : e.task);
+  const ticks = entries.map((e) => {
+    const box = el("input", { type: "checkbox", "aria-label": `Entry ${hhmm(e.start)}-${hhmm(e.end)} ${name(e)}` });
+    box.checked = true;
+    return { e, box };
+  });
+  const list = el("ul", { class: "pieces split-entries" });
+  for (const { e, box } of ticks) {
+    const li = el("li");
+    const tick = el("label");
+    tick.append(box, document.createTextNode(` ${hhmm(e.start)}-${hhmm(e.end)} `), el("span", { class: "what" }, `${name(e)} · ${e.lane}`), el("span", { class: "m" }, e.minutes + "m"));
+    li.append(tick);
+    list.append(li);
+  }
+  if (entries.length > 1) wrap.append(list);
+  const start = el("input", { type: "time", "aria-label": "From", required: "true" });
+  const end = el("input", { type: "time", "aria-label": "To", required: "true" });
+  const fields = el("div", { class: "time-fields" });
+  const label = (text, input) => { const l = el("label"); l.append(document.createTextNode(text), input); return l; };
+  fields.append(label("From", start), label("to", end));
+  const chosen = () => ticks.filter((t) => t.box.checked).map((t) => t.e);
+  let touched = false;
+  const fill = () => {  // what the chosen entries span, until you write your own
+    const picked = chosen();
+    if (touched || !picked.length) return;
+    start.value = hhmm(picked.reduce((m, e) => (Date.parse(e.start) < Date.parse(m) ? e.start : m), picked[0].start));
+    end.value = hhmm(picked.reduce((m, e) => (Date.parse(e.end) > Date.parse(m) ? e.end : m), picked[0].end));
+  };
+  const held = el("p", { class: "dim", "aria-live": "polite" });
+  const showHeld = () => {
+    held.textContent = "";
+    const picked = chosen();
+    if (!picked.length) { held.textContent = "Tick at least one entry."; return; }
+    if (!start.value || !end.value) return;
+    if (end.value <= start.value) { held.textContent = "An end after the start."; return; }
+    const a = Date.parse(view.date + "T" + start.value), z = Date.parse(view.date + "T" + end.value);
+    let part = 0, all = 0;
+    for (const e of picked) {
+      all += e.minutes;
+      part += Math.max(0, Math.round((Math.min(z, Date.parse(e.end)) - Math.max(a, Date.parse(e.start))) / 60000));
+    }
+    held.textContent = part ? `${part} min of the ${all} go to the card you pick; ${all - part} stay.` : "That time is outside the entries ticked.";
+  };
+  for (const { box } of ticks) box.addEventListener("change", () => { fill(); showHeld(); });
+  for (const input of [start, end]) input.addEventListener("input", () => { touched = true; showHeld(); });
+  fill();
+  showHeld();
+  const send = async (task, comment) => {
+    const picked = chosen();
+    if (!picked.length) return "Tick at least one entry.";
+    if (!start.value || !end.value) return "Say from when to when.";
+    if (end.value <= start.value) return "An end after the start.";
+    const done = await post("/api/split", { entries: picked.map((e) => ({ n: e.n, start: e.start })), start: start.value, end: end.value, task, comment });
+    if (done.error) return done.error;
+    if (done.stale) return null;
+    const what = task === "-" ? "dropped" : task === "?" ? "asked about again" : task.toUpperCase();
+    saved = { text: `${start.value}-${end.value}: ${what}`, locate: () => answeredAt(view.date + "T" + start.value, view.date + "T" + end.value, ["dropped"]) };
+    if (!(await load(view.date, true))) return null;
+    status("Saved: " + saved.text);
+    const part = { lane: picked[0].lane, start: new Date(view.date + "T" + start.value).toISOString(), end: new Date(view.date + "T" + end.value).toISOString() };
+    if (task === "-" || task === "?" || !reopen(part, task.toUpperCase())) showNothing();
+    return null;
+  };
+  const ask = el("button", { type: "button", title: "It goes back to the To answer list" }, "Ask again");
+  const { form, input } = answerForm({
+    give: "Give that time this card", withComment: true, before: [fields, held],
+    drop: { label: "Drop that time", title: "No card: it goes to no worklog" },
+    more: [ask], send: (task, _scope, comment) => send(task, comment),
+  });
+  ask.addEventListener("click", async () => {
+    const failed = await send("?", "");
+    if (failed) form.querySelector(".error").textContent = failed;
+  });
+  wrap.append(form);
+  wrap.addEventListener("toggle", () => { if (wrap.open) input.focus(); });
+  return wrap;
 }
 
 // after a change, `reopen(first)` shows what now holds the first entry's time
@@ -1349,6 +1441,7 @@ async function showRow(id) {
   wrap.append(el("h3", { class: "sub" }, "Change its card"));
   wrap.append(editForm(entries, got.scopes, r.task, reopenRow, "Drop it").form);
   body.append(wrap);
+  if (entries.some((e) => e.minutes > 1)) body.append(withForm(splitForm(entries, reopenRow)));
 }
 
 // a card's comment on its block: click it to change it there

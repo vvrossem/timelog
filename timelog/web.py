@@ -408,6 +408,40 @@ def set_entries(date, built, body):
     return len(numbers)
 
 
+def split_entry(date, built, body):
+    """gives a card to the time from `start` to `end` (HH:MM) within entries, as `entries` lists them
+    like /api/set does: a card like ABC-1, `?` to have that time asked about again, or `-` to drop it.
+    What they have outside that time keeps its card. Returns how many entries it cut"""
+    day = built["day"]
+    wanted = body.get("entries")
+    if not isinstance(wanted, list) or not wanted:
+        raise Invalid("no entry")
+    numbers = []
+    for item in wanted:
+        n = item.get("n") if isinstance(item, dict) else None
+        if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
+                or day["entries"][n - 1].start.isoformat() != item.get("start"):
+            raise Stale("the day changed since the page read it: refresh")
+        numbers.append(n)
+    task = card_or_open(body)
+    text = comment_of(body)
+    start, end = time_of(date, body, "start"), time_of(date, body, "end")
+    try:
+        cut = daily.split(day, numbers, start, end, task)
+    except ValueError as e:
+        raise Invalid(str(e))
+    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    give_comment(date, built, task, text if task != config.UNATTRIBUTED else "")
+    return cut
+
+
+def card_or_open(body):
+    """the card of an answer, as card_of reads it, or `?`: no card yet"""
+    if str(body.get("task", "")).strip() == config.UNATTRIBUTED:
+        return config.UNATTRIBUTED
+    return card_of(body)
+
+
 def comment(date, built, body):
     """the worklog comment of a task, as `set --comment` sets it: one line; empty, the suggested one
     comes back"""
@@ -683,7 +717,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/undo": undo, "/api/comment": comment,
+ACTIONS = {"/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 

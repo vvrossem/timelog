@@ -274,11 +274,16 @@ def replay(entries, renames, overrides):
             split = []
             for p in parts:
                 overlap = min(p.end, o1) - max(p.start, o0)
-                if o["task"] not in (p.task, renames.get(p.task, p.task)) or overlap * 2 < p.end - p.start:
+                # a part cut out of an entry (`part`) is exactly that time, however short next to the entry
+                too_little = overlap <= dt.timedelta(0) if o.get("part") else overlap * 2 < p.end - p.start
+                if o["task"] not in (p.task, renames.get(p.task, p.task)) or too_little:
                     split.append(p)
                     continue
-                a = o0 if o0 - p.start > REPLAY_SLACK else p.start
-                b = o1 if p.end - o1 > REPLAY_SLACK else p.end
+                if o.get("part"):
+                    a, b = max(o0, p.start), min(o1, p.end)
+                else:
+                    a = o0 if o0 - p.start > REPLAY_SLACK else p.start
+                    b = o1 if p.end - o1 > REPLAY_SLACK else p.end
                 split += [clip(p, p.start, a)] * (a > p.start) + [clip(p, a, b)._replace(task=o["to"])] \
                     + [clip(p, b, p.end)] * (p.end > b)
             parts = split

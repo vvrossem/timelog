@@ -584,3 +584,91 @@ def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, 
     os.utime(store.day_path(DATE), (1, 2_000_000_000))  # the terminal pushed it meanwhile
     call(server, "/api/pending")
     assert len(calls) == 3
+
+
+def cut(numbers, start, end, task, comment=""):
+    """splits entries as the page does: on the day it just read"""
+    b = web.build(DATE)
+    wanted = [{"n": n, "start": b["day"]["entries"][n - 1].start.isoformat()} for n in ([numbers] if isinstance(numbers, int) else numbers)]
+    return web.split_entry(DATE, b, {"entries": wanted, "start": start, "end": end, "task": task, "comment": comment})
+
+
+def spans_now():
+    return [(e["task"], e["start"][11:16], e["end"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"]]
+
+
+def test_a_part_of_an_entry_takes_another_card_and_stays_so_when_the_day_is_built_again(built):
+    cut(3, "10:35", "10:40", "XYZ-9")  # DEF-2 from 10:30 to 10:50
+    expected = [("DEF-2", "10:30", "10:35"), ("XYZ-9", "10:35", "10:40"), ("DEF-2", "10:40", "10:50")]
+    assert [s for s in spans_now() if s[1] >= "10:30" and s[2] <= "10:50"] == expected
+    web.Handler.built.clear()  # ActivityWatch read again: the part is replayed, however short next to its entry
+    assert [s for s in spans_now() if s[1] >= "10:30" and s[2] <= "10:50"] == expected
+    cut(3, "10:30", "10:35", "XYZ-9")  # its edge: the part joins the one next to it
+    assert [s for s in spans_now() if s[1] >= "10:30" and s[2] <= "10:50"] == [
+        ("XYZ-9", "10:30", "10:40"), ("DEF-2", "10:40", "10:50")]
+    assert day_minutes("DEF-2") == 10 and day_minutes("XYZ-9") == 10
+
+
+def day_minutes(task):
+    return sum(e["minutes"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == task)
+
+
+def test_a_part_goes_back_to_the_questions_or_is_dropped(built):
+    cut(3, "10:35", "10:40", "?")
+    assert ("?", "10:35", "10:40") in spans_now()
+    assert any(q["span"].startswith("10:35-10:40") for q in web.day_view(DATE, web.build(DATE))["questions"])
+    cut(1, "09:10", "09:20", "-")  # the agent's ABC-1
+    assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:10"), ("ABC-1", "09:20", "09:30")]
+    dropped = [a for a in web.day_view(DATE, web.build(DATE))["answers"] if a["kind"] == "dropped"]
+    assert [(a["start"][11:16], a["end"][11:16]) for a in dropped] == [("09:10", "09:20")]
+    web.undo(DATE, web.build(DATE), dropped[0])  # taken back: the entry comes back whole
+    assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:30")]
+
+
+def test_a_part_of_an_entry_you_added_is_cut_from_it(built):
+    web.add_time(DATE, web.build(DATE), {"task": "MAN-1", "start": "14:00", "end": "15:00"})
+    n = [e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == "MAN-1"][0]
+    cut(n, "14:20", "14:40", "XYZ-9")
+    assert [s for s in spans_now() if s[1] >= "14:00"] == [
+        ("MAN-1", "14:00", "14:20"), ("XYZ-9", "14:20", "14:40"), ("MAN-1", "14:40", "15:00")]
+    assert [e.source for e in store.load_day(DATE)["entries"] if e.start.hour == 14] == ["manual"] * 3
+
+
+def test_the_part_gets_the_comment_given_with_it(built):
+    cut(3, "10:35", "10:40", "XYZ-9", comment="  the   call  ")
+    assert store.load_day(DATE)["comments"]["XYZ-9"] == "the call"
+
+
+def test_a_time_over_several_entries_is_cut_from_each_of_them(built):
+    # ABC-1 (agent) 09:00-09:30, the spreadsheet 10:00-10:20 and 11:30-11:45 with no card, DEF-2 10:30-10:50
+    assert cut([2, 3], "10:10", "10:40", "XYZ-9") == 2
+    assert [s for s in spans_now() if s[1] >= "10:00" and s[2] <= "10:50"] == [
+        ("?", "10:00", "10:10"), ("XYZ-9", "10:10", "10:20"), ("XYZ-9", "10:30", "10:40"), ("DEF-2", "10:40", "10:50")]
+    web.Handler.built.clear()  # replayed when the day is built again
+    assert [s for s in spans_now() if s[0] == "XYZ-9"] == [("XYZ-9", "10:10", "10:20"), ("XYZ-9", "10:30", "10:40")]
+    # an entry the time doesn't reach is left alone, and an entry already on the card too
+    numbers = {(e["task"], e["start"][11:16]): e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"]}
+    agent, left, taken = numbers["ABC-1", "09:00"], numbers["?", "10:00"], numbers["XYZ-9", "10:10"]
+    assert cut([agent, left, taken], "10:00", "10:15", "XYZ-9") == 1  # only the first minutes of the spreadsheet
+    assert ("XYZ-9", "10:00", "10:20") in spans_now()
+    with pytest.raises(web.Invalid, match="a time within the entries"):
+        cut([agent], "11:00", "11:10", "XYZ-9")
+
+
+@pytest.mark.parametrize("extra, error", [
+    ({"start": "10:50", "end": "10:55"}, "a time within the entries, 10:30-10:50"),
+    ({"start": "10:40", "end": "10:40"}, "an end after the start"), ({"end": "10:31x"}, "end as HH:MM"),
+    ({"task": "DEF-2"}, "a card other than DEF-2"), ({"task": "nope"}, "a card like ABC-1"),
+    ({"entries": []}, "no entry"), ({"comment": "x" * 2001}, "2000 characters")])
+def test_a_split_that_makes_no_sense_changes_nothing(built, extra, error):
+    with pytest.raises(web.Invalid, match=error):
+        b = web.build(DATE)
+        web.split_entry(DATE, b, {"entries": [{"n": 3, "start": b["day"]["entries"][2].start.isoformat()}],
+                                  "start": "10:35", "end": "10:40", "task": "XYZ-9", **extra})
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None
+
+
+def test_a_split_on_a_day_that_changed_is_refused(built):
+    for entries in ([{"n": 3, "start": at("08:00").isoformat()}], [{"n": 99, "start": at("10:30").isoformat()}], [{"n": "3"}]):
+        with pytest.raises(web.Stale):
+            web.split_entry(DATE, web.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})

@@ -12,6 +12,7 @@ from . import daily
 from . import detect
 from . import jira
 from . import model
+from . import questions
 from . import review
 from . import reviewing
 from . import sources
@@ -178,8 +179,38 @@ def cmd_add(a):
     store.save_day(a.date, day)
 
 
+def split_args(value):
+    """(numbers, start, end, task) of `--split N[,N...]=HH:MM-HH:MM=TASK`"""
+    m = re.fullmatch(r"(\d+(?:,\d+)*)=(\d{1,2}:\d{2})-(\d{1,2}:\d{2})=(\S+)", value.strip())
+    if not m:
+        raise SystemExit(f"# --split N[,N...]=HH:MM-HH:MM=TASK, not {value}")
+    return [int(n) for n in m[1].split(",")], m[2], m[3], m[4]
+
+
+def split_entry(a, day):
+    """`set --split`: that time within entries N takes TASK (a card, `?` to be asked about again, `-`
+    to drop it)"""
+    numbers, start, end, task = split_args(a.split)
+    unknown = [n for n in numbers if not 1 <= n <= len(day["entries"])]
+    if unknown:
+        raise SystemExit(f"# no such entry on {a.date}: {', '.join(map(str, unknown))}")
+    task = task if task == config.UNATTRIBUTED else questions.task_of(task)
+    if task is None:
+        raise SystemExit(f"# a card like ABC-1, ? or - for the part, not {a.split.split('=')[-1]}")
+    try:
+        daily.split(day, numbers, model.round_minute(model.at(a.date, start)), model.round_minute(model.at(a.date, end)), task)
+    except ValueError as e:
+        raise SystemExit(f"# --split wants {e}")
+    print_day(day)
+    store.save_day(a.date, day)
+
+
 def cmd_set(a):
     day = daily.require_day(a.date)
+    if a.split:
+        if a.task or a.entry or a.drop or a.comment:
+            raise SystemExit("# --split on its own: entries are numbered again after it")
+        return split_entry(a, day)
     entries = list(day["entries"])
     tasks = pairs(a.task, "--task OLD=NEW")
     unknown = set(tasks) - {e.task for e in entries}
@@ -401,6 +432,8 @@ def main():
                                "N=TASK! also gives its page or window that task from now on")
     parsers["set"].add_argument("--drop", action="append", default=[], type=int, help="N, entry N as `show` numbers it")
     parsers["set"].add_argument("--comment", action="append", default=[], help="TASK=TEXT, the worklog comment")
+    parsers["set"].add_argument("--split", help="N[,N...]=HH:MM-HH:MM=TASK, that time within entries N takes TASK (a card, ? to be \
+asked about again, - to drop it), the rest of it keeps its card; on its own")
     parsers["serve"].add_argument("--port", type=int, default=5610, help="5610 when left out")
     parsers["serve"].add_argument("--no-open", action="store_true", help="print the address, don't open a browser")
     parsers["push"].add_argument("-n", "--dry-run", action="store_true", help="show the plan, send nothing")
