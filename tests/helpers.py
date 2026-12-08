@@ -66,7 +66,7 @@ def glance(hhmm, card, seconds, review=False):
 
 def ns(**kw):
     defaults = dict(date=DATE, date_given=True, write=False, task=[], entry=[], drop=[], comment=[], events=False,
-                    rebuild=False)
+                    rebuild=False, split=None)
     return types.SimpleNamespace(**{**defaults, **kw})
 
 

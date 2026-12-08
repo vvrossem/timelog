@@ -269,6 +269,7 @@ Give each `?` a card, or `-` to drop it. `ABC-1!` also adds a rule for that wind
 | `day [--rebuild]` | builds the day again, keeping your answers, and saves it; a pushed day only with `--rebuild` |
 | `show [N]` | the day, numbered; with N, what entry N is made of |
 | `set --entry N=CARD[!]`, `--drop N`, `--comment CARD=TEXT` | fixes the day; `!` adds a rule |
+| `set --split N[,N...]=HH:MM-HH:MM=CARD` | gives that time within entries N another card (`?`: asked about again, `-`: dropped); the rest keeps its card. On its own |
 | `add --from HH:MM --to HH:MM --task CARD` | adds an entry |
 | `notes` | each card's PRs and prompts, to write the comments |
 | `push [-n]` | sends the day to Jira, like `git push`; `-n` only shows the plan |

@@ -357,6 +357,33 @@ def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=())
                overrides=overrides, breaks=day.get("breaks", []) + [[s.isoformat(), e.isoformat()] for s, e in breaks])
 
 
+def split(day, numbers, start, end, task):
+    """gives `task` (a card, `?` to be asked about again, `-` to drop it) to the time from `start` to
+    `end` within entries N (from 1): each keeps its card outside it, on either side. An auto entry's
+    part is kept as an override, to replay it when the day is built again. Returns how many entries it
+    cut; ValueError, saying what is wrong, when none"""
+    chosen = [day["entries"][n - 1] for n in sorted(set(numbers))]
+    if end <= start:
+        raise ValueError("an end after the start")
+    within = [e for e in chosen if min(end, e.end) > max(start, e.start)]
+    if not within:
+        raise ValueError("a time within the entries, " + ", ".join(f"{e.start:%H:%M}-{e.end:%H:%M}" for e in chosen))
+    cut = [e for e in within if e.task != task]
+    if not cut:
+        raise ValueError(f"a card other than {task}, which that time has already")
+    overrides, pieces = list(day.get("overrides", [])), []
+    for e in cut:
+        a, b = max(start, e.start), min(end, e.end)
+        if e.source == "auto":
+            overrides.append({"task": e.task, "start": a.isoformat(), "end": b.isoformat(), "to": task,
+                              "lane": model.lane_of(e.streams), "part": True})
+        pieces += [timeline.clip(e, e.start, a)] * (a > e.start) + [timeline.clip(e, a, b)._replace(task=task)] \
+            + [timeline.clip(e, b, e.end)] * (e.end > b)
+    kept = [e for e in day["entries"] if not any(e is c for c in cut)]
+    day.update(entries=timeline.normalize([e for e in kept + pieces if e.task != config.DROP]), overrides=overrides)
+    return len(cut)
+
+
 def dominant(line, events):
     """the piece (page, window, call or agent session) that holds more than half of the line's
     entries, or None. Pages showing a card of their own don't count: a rule never applies over them"""

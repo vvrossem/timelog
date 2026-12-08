@@ -357,3 +357,28 @@ def test_the_admin_card_doesnt_say_the_windows_its_time_was_spent_in(days, monke
     store.save_day("2026-10-15", {"entries": [], "comments": {"ADMIN-5": "mail and Slack"}}, quiet=True)
     cli.cmd_day(ns())
     assert store.load_day(DATE)["defaults"] == {"ADMIN-5": "mail and Slack"}
+
+
+def test_set_split_gives_a_part_of_an_entry_another_card_and_it_stays_when_the_day_is_built_again(days, monkeypatch, capsys):
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [mine("09:00", "ABC-1", minutes=60)])
+    cli.cmd_day(ns())
+    cli.cmd_set(ns(split="1=09:20-09:30=XYZ-9"))
+    expected = [("ABC-1", "09:00", "09:20"), ("XYZ-9", "09:20", "09:30"), ("ABC-1", "09:30", "10:00")]
+    assert [(e.task, f"{e.start:%H:%M}", f"{e.end:%H:%M}") for e in store.load_day(DATE)["entries"]] == expected
+    cli.cmd_day(ns())  # rebuilt from the events: the part is replayed
+    assert [(e.task, f"{e.start:%H:%M}", f"{e.end:%H:%M}") for e in store.load_day(DATE)["entries"]] == expected
+    cli.cmd_set(ns(split="3=09:45-09:50=-"))  # dropped, and the last entry stays on both sides
+    assert [(e.task, f"{e.start:%H:%M}") for e in store.load_day(DATE)["entries"]][-3:] == [
+        ("XYZ-9", "09:20"), ("ABC-1", "09:30"), ("ABC-1", "09:50")]
+
+
+@pytest.mark.parametrize("kw", [dict(split="9=09:20-09:30=XYZ-9"), dict(split="1=09:20-09:30"), dict(split="1=07:00-08:00=XYZ-9"),
+                                dict(split="1=09:30-09:20=XYZ-9"), dict(split="1=09:20-09:30=nope"),
+                                dict(split="1=09:20-09:30=ABC-1"), dict(split="1=09:20-09:30=XYZ-9", drop=[1]), dict(split="1,9=09:20-09:30=XYZ-9")])
+def test_set_split_refuses_what_makes_no_sense(days, monkeypatch, kw):
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [mine("09:00", "ABC-1", minutes=60)])
+    cli.cmd_day(ns())
+    before = store.load_day(DATE)["entries"]
+    with pytest.raises(SystemExit):
+        cli.cmd_set(ns(**kw))
+    assert store.load_day(DATE)["entries"] == before
