@@ -297,6 +297,12 @@ counts there from that prompt on, until the next `TL:`. A card you only mention 
 reference) never moves the session, so write `TL:` when you start working on another one. A session
 that never names a card goes to `tracker.fallback_card`, when you set one.
 
+## Merging stretches
+In `timelog serve`, tick two or more of your stretches to answer (Ctrl/Shift+click, or the boxes) and press **Merge**: they
+become one stretch, answered once, however far apart they are (a call and the minutes of window after it). It is kept as renames
+of their entries to `? merged HH:MM`, so it holds when the day is built again; **Unmerge** on the merged stretch takes it back to
+the stretches it was made of. Only your own stretches merge, not one with nothing active nor an agent's.
+
 ## Rules
 
 A rule gives a card to a window, tab or call you see every day. "From now on too?" adds one; you

@@ -159,7 +159,7 @@ def answers_of(day):
     for o in day.get("overrides", []):
         if o["to"] == config.DROP:
             out.append({"kind": "dropped", "start": o["start"], "end": o["end"], "lane": o.get("lane"), "task": o["task"]})
-        elif model.is_unattributed(o["task"]):
+        elif model.is_unattributed(o["task"]) and not model.is_unattributed(o["to"]):  # not a merge of stretches
             out.append({"kind": "card", "start": o["start"], "end": o["end"], "lane": o.get("lane"), "task": o["to"]})
     out += [{"kind": "added", **span(e.start, e.end), "lane": "you", "task": e.task}
             for e in day["entries"] if e.source == "manual"]
@@ -368,6 +368,61 @@ def answer_many(date, built, body):
     reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
     give_comment(date, built, task, text)
     return len(answered)
+
+
+def stretch_rows(built, body):
+    """the rows of the stretches to answer that `questions` lists (their `question` number and `start`, as /api/answer
+    reads them), each once: Stale when the day changed, Invalid for one that is not yours (a gap, an agent's)"""
+    asked = built["asked"]
+    items = body.get("questions")
+    if not isinstance(items, list) or not items:
+        raise Invalid("no stretch")
+    seen, rows = set(), []
+    for item in items:
+        i = item.get("question") if isinstance(item, dict) else None
+        if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
+            raise Stale("the day changed since the page read it: refresh")
+        if i in seen:
+            continue
+        seen.add(i)
+        row, q = asked[i]
+        if q.gap or row.kind == "agent":
+            raise Invalid("only your own stretches can be merged, not a stretch with nothing active nor an agent's")
+        rows.append(row)
+    return rows
+
+
+def merge_stretches(date, built, body):
+    """gathers stretches to answer into one, to be answered once: the entries of each take the task `? merged HH:MM`
+    (of the earliest), which the review groups however far apart they are. Kept as renames, so that it holds when the
+    day is built again. Returns how many stretches it gathered"""
+    rows = stretch_rows(built, body)
+    if len(rows) < 2:
+        raise Invalid("two stretches at least")
+    day = built["day"]
+    numbers = [n for row in rows for n in (row.indices or (row.index,))]
+    start = min(day["entries"][n - 1].start for n in numbers)
+    task = f"{config.MERGED} {start:%H:%M}"
+    renames = {n: task for n in numbers if day["entries"][n - 1].task != task}
+    if renames:
+        daily.correct(day, renames, set())
+        reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return len(rows)
+
+
+def unmerge_stretch(date, built, body):
+    """takes a merged stretch back to the stretches it was made of, as they were: the renames that made it go"""
+    rows = stretch_rows(built, body)
+    day = built["day"]
+    if daily.handed_over(day):
+        raise Invalid("this day was handed over: its entries stay as sent, `timelog day --rebuild` builds it again")
+    tasks = {day["entries"][n - 1].task for row in rows for n in (row.indices or (row.index,))}
+    if len(rows) != 1 or len(tasks) != 1 or not next(iter(tasks)).startswith(config.MERGED):
+        raise Invalid("not a merged stretch")
+    task = next(iter(tasks))
+    day["overrides"] = [o for o in day.get("overrides", []) if o["to"] != task]
+    store.save_day(date, day, quiet=True)
+    return 1
 
 
 def card_of(body):
@@ -717,7 +772,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
+ACTIONS = {"/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 

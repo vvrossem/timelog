@@ -54,6 +54,7 @@ DEFAULTS = {
 DURING_AGENTS_CHOICES = ("other_cards", "calls")
 ROUND_MODES = ("nearest", "up")
 UNATTRIBUTED = "?"
+MERGED = "? merged"  # the task of stretches to answer that were gathered into one: "? merged 14:05"
 DROP = "-"  # as a task: the time goes to no card
 
 PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")

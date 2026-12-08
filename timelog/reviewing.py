@@ -589,7 +589,9 @@ def named_rows(day, gaps, events):
         label = name(e)
         key = (e.task, e.source, label if model.is_unattributed(e.task) else "")
         group = open_.get(key)
-        if group and e.source == "auto" and e.start - entries[group[2][-1] - 1].end <= config.JOIN_GAP:
+        # stretches gathered by hand make one row however far apart they are
+        if group and e.source == "auto" and (e.start - entries[group[2][-1] - 1].end <= config.JOIN_GAP
+                                             or e.task.startswith(config.MERGED)):
             group[2].append(i)
             if daily.minutes(e) > max(daily.minutes(entries[j - 1]) for j in group[2][:-1]):
                 group[3] = label  # named after its largest entry
