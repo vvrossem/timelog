@@ -635,6 +635,25 @@ function showQuestionSelection() {
   const clear = el("button", { type: "button" }, "Clear");
   clear.addEventListener("click", () => { clearPicks(); showSelection(); });
   tools.append(all, clear);
+  const mergeable = asked.length >= 2 && asked.every((q) => !q.gap && !q.kind.startsWith("agent"));
+  const merge = el("button", { type: "button", class: "primary",
+                               title: "One stretch to answer instead of these: your own stretches, with a card or not yet" }, "Merge");
+  merge.disabled = !mergeable;
+  merge.addEventListener("click", async () => {
+    merge.disabled = true;
+    const done = await post("/api/merge", { questions: asked.map((q) => ({ question: q.id, start: q.start })) });
+    if (done.error) { status(done.error, true); merge.disabled = false; return; }
+    if (done.stale) return;
+    saved = { text: `${done.body.changed} stretches merged into one`, locate: () => null };
+    clearPicks();
+    if (!(await load(view.date, true))) return;
+    status("Saved: " + saved.text);
+    const first = asked[0].start;
+    const merged = view.questions.find((q) => q.start <= first && q.end >= first) || view.questions.find((q) => q.start >= first);
+    if (merged) showQuestion(merged.id); else showNothing();
+  });
+  tools.append(merge);
+  if (asked.length >= 2 && !mergeable) tools.append(el("span", { class: "dim" }, "Only your own stretches can be merged."));
   body.append(head, tools);
   const list = el("ul", { class: "pieces" });
   for (const q of asked) {
@@ -1166,6 +1185,23 @@ function showQuestion(id) {
     const div = el("div", { class: "q-section" });
     div.append(el("h3", {}, section.label), el("pre", {}, section.lines.join("\n")));
     body.append(div);
+  }
+  const mine = view.entries.filter((e) => q.entries.includes(e.n));
+  if (mine.length && mine.every((e) => e.task.startsWith("? merged"))) {
+    const merged = el("div", { class: "q-section" });
+    const unmerge = el("button", { type: "button", title: "Back to the stretches it was made of" }, "Unmerge");
+    unmerge.addEventListener("click", async () => {
+      unmerge.disabled = true;
+      const done = await post("/api/unmerge", { questions: [{ question: q.id, start: q.start }] });
+      if (done.error) { status(done.error, true); unmerge.disabled = false; return; }
+      if (done.stale) return;
+      saved = { text: "stretches separate again", locate: () => null };
+      if (!(await load(view.date, true))) return;
+      status("Saved: " + saved.text);
+      showNothing();
+    });
+    merged.append(el("h3", {}, "Merged"), el("p", { class: "dim" }, "Stretches gathered by hand: answer them once."), unmerge);
+    body.append(merged);
   }
   const before = [...view.questions].reverse().find((o) => o.start < q.start);
   const after = view.questions.find((o) => o.start > q.start);

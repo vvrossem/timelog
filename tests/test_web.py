@@ -672,3 +672,93 @@ def test_a_split_on_a_day_that_changed_is_refused(built):
     for entries in ([{"n": 3, "start": at("08:00").isoformat()}], [{"n": 99, "start": at("10:30").isoformat()}], [{"n": "3"}]):
         with pytest.raises(web.Stale):
             web.split_entry(DATE, web.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
+
+
+def merge_events():
+    """three of your windows without a card, in different windows and far apart, and an agent on ABC-1"""
+    return sorted([ev("09:00", "ABC-1", minutes=30), window("10:00", 20, "Q4 planning.ods"), window("10:50", 10, "Notes.txt"),
+                   window("13:00", 15, "Budget.ods")], key=lambda e: e.when)
+
+
+@pytest.fixture
+def merged(days, monkeypatch):
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: merge_events())
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web, "ASKED", set())
+
+
+def stretches():
+    """(start, end, time) of the stretches of yours to answer: not those with nothing active"""
+    return [(q["start"][11:16], q["end"][11:16], q["span"].split(" · ")[1])
+            for q in web.day_view(DATE, web.build(DATE))["questions"] if not q["gap"]]
+
+
+def asking(*starts):
+    """the `questions` of a request for the stretches that start at these times, on the day just read"""
+    b = web.build(DATE)
+    questions = {q["start"][11:16]: q for q in web.day_view(DATE, b)["questions"]}
+    return b, [{"question": questions[s]["id"], "start": questions[s]["start"]} for s in starts]
+
+
+def gather(*starts):
+    """merges stretches to answer as the page does, on the day it just read"""
+    b, ask = asking(*starts)
+    return web.merge_stretches(DATE, b, {"questions": ask})
+
+
+def test_stretches_to_answer_merge_into_one_that_is_answered_once(merged):
+    assert stretches() == [("10:00", "10:20", "0h20"), ("10:50", "11:00", "0h10"), ("13:00", "13:15", "0h15")]
+    assert gather("10:00", "13:00") == 2  # far apart, another window between
+    assert stretches() == [("10:00", "13:15", "0h35"), ("10:50", "11:00", "0h10")]
+    web.Handler.built.clear()  # ActivityWatch read again: the merge is replayed
+    assert stretches() == [("10:00", "13:15", "0h35"), ("10:50", "11:00", "0h10")]
+    assert [a["kind"] for a in web.day_view(DATE, web.build(DATE))["answers"] if a["kind"] != "break"] == []  # not an answer
+    b, ask = asking("10:00")
+    web.answer(DATE, b, {**ask[0], "task": "XYZ-9"})
+    mine = lambda: [(e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"]
+    assert mine() == [("XYZ-9", "10:00"), ("?", "10:50"), ("XYZ-9", "13:00")]
+    web.Handler.built.clear()
+    assert mine() == [("XYZ-9", "10:00"), ("?", "10:50"), ("XYZ-9", "13:00")]
+
+
+def test_a_merged_stretch_can_take_more(merged):
+    assert gather("10:00", "10:50") == 2
+    assert stretches() == [("10:00", "11:00", "0h30"), ("13:00", "13:15", "0h15")]
+    assert gather("10:00", "13:00") == 2  # the merged one and the last: their entries take the earliest's name
+    assert stretches() == [("10:00", "13:15", "0h45")]
+
+
+def test_a_merge_is_taken_back_to_the_stretches_it_was_made_of(merged):
+    gather("10:00", "13:00")
+    b, ask = asking("10:00")
+    assert web.unmerge_stretch(DATE, b, {"questions": ask}) == 1
+    assert stretches() == [("10:00", "10:20", "0h20"), ("10:50", "11:00", "0h10"), ("13:00", "13:15", "0h15")]
+    b, ask = asking("10:00")
+    with pytest.raises(web.Invalid, match="not a merged stretch"):
+        web.unmerge_stretch(DATE, b, {"questions": ask})
+
+
+def test_a_merge_refuses_what_makes_no_sense(merged):
+    b, ask = asking("10:00", "10:50")
+    with pytest.raises(web.Invalid, match="two stretches at least"):
+        web.merge_stretches(DATE, b, {"questions": ask[:1]})
+    with pytest.raises(web.Invalid, match="two stretches at least"):
+        web.merge_stretches(DATE, b, {"questions": [ask[0], ask[0]]})  # the same one twice
+    with pytest.raises(web.Invalid, match="no stretch"):
+        web.merge_stretches(DATE, b, {"questions": []})
+    with pytest.raises(web.Stale):
+        web.merge_stretches(DATE, b, {"questions": [ask[0], {"question": ask[1]["question"], "start": at("08:00").isoformat()}]})
+    with pytest.raises(web.Stale):
+        web.merge_stretches(DATE, b, {"questions": [ask[0], {"question": 99, "start": ask[1]["start"]}]})
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None  # nothing was saved
+
+
+def test_a_stretch_with_nothing_active_cannot_be_merged(built):
+    b = web.build(DATE)
+    questions = web.day_view(DATE, b)["questions"]
+    gap = next(q for q in questions if q["gap"])
+    window_q = next(q for q in questions if not q["gap"])
+    with pytest.raises(web.Invalid, match="only your own stretches"):
+        web.merge_stretches(DATE, b, {"questions": [{"question": gap["id"], "start": gap["start"]},
+                                                    {"question": window_q["id"], "start": window_q["start"]}]})
