@@ -254,3 +254,28 @@ details.glances .pieces { margin-top: 4px; color: var(--text); }
 .split-entries label { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; cursor: pointer; }
 .split-entries .m { min-width: 36px; }
 details.split > summary { cursor: pointer; margin: 8px 0; }
+.settings-section { margin: 14px 0; border-top: 1px solid var(--border); padding-top: 8px; }
+.settings-section > summary { font-weight: 600; cursor: pointer; margin-bottom: 6px; }
+.setting { margin: 10px 0; display: grid; gap: 4px; }
+.setting-name { font-weight: 600; }
+.setting input[type=text], .rule-form input[type=text], .rule-form select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; min-width: 0; }
+.rules { list-style: none; margin: 8px 0; padding: 0; }
+.rule { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.rule.left-out { opacity: .55; }
+.rule code { overflow-wrap: anywhere; font-size: 12px; }
+.rule-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.rule-form { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0; display: grid; gap: 8px; }
+.rule-form .time-fields { margin: 0; }
+.rule-form .flags { display: grid; gap: 4px; }
+.rule-test .pieces li { grid-template-columns: 42px minmax(0, 1fr); font-size: 13px; }
+.tags { display: inline-flex; gap: 4px; }
+.tag { font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; }
+/* the settings fill the page: the header, and nothing of the day */
+#settings-label { display: none; }
+.settings-page .card { max-width: 900px; margin: 0 auto; }
+.settings-page .detail-bar { margin-bottom: 8px; }
+body.settings-mode main > *:not(header):not(#busy):not(#status):not(#settings-page) { display: none; }
+body.settings-mode #settings-label { display: inline; }
+body.settings-mode #day-label, body.settings-mode #pushed, body.settings-mode #todo-badge, body.settings-mode #push-open,
+body.settings-mode #prev, body.settings-mode #date, body.settings-mode #next, body.settings-mode #today, body.settings-mode #reload { display: none; }
+#settings-open[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }

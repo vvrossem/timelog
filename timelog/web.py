@@ -23,6 +23,7 @@ from . import jira_rest
 from . import model
 from . import questions
 from . import reviewing
+from . import settings
 from . import sources
 from . import store
 from . import strip
@@ -739,6 +740,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if task not in {e.task for e in day["entries"]}:
                         raise Invalid(f"no {task!r} on {date}")
                     return self.send(200, card_view(day, events, task))
+            if url.path == "/api/settings":
+                with self.busy():
+                    return self.send(200, settings_view())
+            if url.path == "/api/rule-test":
+                date = date_of(query)
+                with self.busy():
+                    index = query.get("index", [""])[0]
+                    try:
+                        return self.send(200, settings.rule_test(self.day(date)["events"], query.get("regex", [""])[0],
+                                                                 int(index) if index.isdigit() else None))
+                    except settings.Invalid as e:
+                        raise Invalid(str(e))
             if url.path == "/api/row":
                 date = date_of(query)
                 with self.busy():
@@ -792,7 +805,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = refuse
 
 
-ACTIONS = {"/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
+def settings_view():
+    try:
+        return settings.view()
+    except settings.Invalid as e:
+        raise Invalid(str(e))
+
+
+def settings_action(change):
+    """a change of the config, as the page asks for it: refused as the other answers are, and the day
+    built again with it"""
+    def act(date, built, body):
+        try:
+            return change(body)
+        except settings.Invalid as e:
+            raise Invalid(str(e))
+        except settings.Stale as e:
+            raise Stale(str(e))
+    return act
+
+
+ACTIONS = {"/api/settings/cards": settings_action(settings.set_cards),
+           "/api/settings/keywords": settings_action(settings.set_keywords),
+           "/api/settings/folder": settings_action(settings.set_folder),
+           "/api/settings/rule": settings_action(settings.set_rule),
+           "/api/settings/default": settings_action(settings.set_default),
+           "/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 
