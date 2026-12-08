@@ -305,8 +305,15 @@ the stretches it was made of. Only your own stretches merge, not one with nothin
 
 ## Rules
 
-A rule gives a card to a window, tab or call you see every day. "From now on too?" adds one; you
-can edit, widen or delete them under `rules` in the config:
+A rule gives a card to a window, tab or call you see every day. "From now on too?" adds one. In
+`timelog serve`, the **Settings** button lists them, adds, changes, moves and deletes them: say what the
+title (or address) holds in words or as a regex, pick the card, and the page tells what the rule
+would catch in the day on screen and who has that time now. The built-in rules can be left out and put
+back, or copied to be changed. The same panel sets the default cards (`admin_card`, `tooling_card`,
+`fallback_card`, `retired_cards`), the tooling words and `folder_cards`. Each change is written to the config
+file, a copy of it kept beside it (`config.json.bak-<date>`, the last 30), and read again at once; the days not
+sent yet are built again with it. The token and the other keys of the file are never shown. You can also
+edit them under `rules` in the config:
 
 ```json
 "rules": [

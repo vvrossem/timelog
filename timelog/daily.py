@@ -169,7 +169,7 @@ def what_was_done(task, entries, events):
         for (stream, label), spans in entry_spans(entry, entries, events)[0].items():
             (sessions if stream.startswith("agent ") else yours)[label] += spans
     sessions, yours = ({label: spent(s) for label, s in held.items()} for held in (sessions, yours))
-    noted = {r["name"]: r["comment"] for r in rules.DEFAULT_RULES + config.RULES if r.get("name") and r.get("comment")}
+    noted = {r["name"]: r["comment"] for r in rules.active_defaults() + config.RULES if r.get("name") and r.get("comment")}
     items = sorted(sessions, key=sessions.get, reverse=True)
     items += [noted[n] for n in sorted(yours, key=yours.get, reverse=True) if n in noted]
     out = []

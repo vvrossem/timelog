@@ -807,3 +807,40 @@ def test_stretches_are_not_added_to_rows_of_several_cards_or_none(merged):
     with pytest.raises(web.Stale):
         web.merge_stretches(DATE, b, {"questions": ask, "entries": [{"n": 1, "start": at("08:00").isoformat()}]})
     assert other
+
+
+@pytest.fixture
+def conf(built, monkeypatch):
+    """a config file of its own for the server to change, read again; the real one back afterwards"""
+    config.apply({})
+    yield
+    monkeypatch.undo()
+    config.reload()
+
+
+def test_the_page_reads_and_changes_the_settings(server, conf):
+    status, _kind, body = call(server, "/api/settings")
+    assert status == 200 and json.loads(body)["rules"] == []
+    day = f"/api/day?date={DATE}"
+    assert call(server, day)[0] == 200  # the day the answers are for
+    status, _kind, body = call(server, "/api/settings/rule", "POST", body={
+        "date": DATE, "op": "add", "rule": {"regex": "^Q4 planning", "card": "xyz-9", "name": "Q4"}})
+    assert (status, json.loads(body)) == (200, {"changed": 1})
+    assert json.loads(call(server, "/api/settings")[2])["rules"][0]["card"] == "XYZ-9"
+    assert web.Handler.built == {}  # the day is built again, with the rule, when the page asks for it
+    assert call(server, day)[0] == 200
+    status, _kind, body = call(server, "/api/settings/rule", "POST", body={"date": DATE, "op": "delete", "index": 0, "was": "^other"})
+    assert status == 409 and "refresh" in json.loads(body)["error"]
+    status, _kind, body = call(server, "/api/settings/rule", "POST", body={"date": DATE, "op": "add", "rule": {"regex": "("}})
+    assert status == 400 and json.loads(body)["error"].startswith("regex:")
+    status, _kind, body = call(server, "/api/settings/cards", "POST", body={"date": DATE, "admin_card": "abfr-5"})
+    assert (status, json.loads(body)) == (200, {"changed": 1}) and config.TRACKER["admin_card"] == "ABFR-5"
+
+
+def test_a_rule_is_tried_on_the_day_before_it_is_saved(server, conf):
+    status, _kind, body = call(server, f"/api/rule-test?date={DATE}&regex={'Q4'}")
+    got = json.loads(body)
+    assert status == 200 and (got["pieces"], got["minutes"], got["handled"]) == (1, 35, 0)
+    assert got["samples"][0]["text"] == "Q4 planning.ods"
+    assert call(server, f"/api/rule-test?date={DATE}&regex=%28")[0] == 400
+    assert call(server, "/api/settings/rule", "POST", host="evil.example", body={})[0] == 403

@@ -1,8 +1,10 @@
 import datetime as dt
+import glob
 import json
 import locale
 import os
 import re
+import shutil
 
 HOME = os.path.expanduser("~")
 CONFIG = os.environ.get("TIMELOG_CONFIG", f"{HOME}/.config/timelog/config.json")
@@ -23,6 +25,7 @@ DEFAULTS = {
     # card the prompts or the branch name. A bare name is any folder of that name: a repository's clones
     "folder_cards": {},
     "rules": [],  # tried before the defaults of rules.py: see DESIGN.md
+    "disabled_default_rules": [],  # the regex of a default rule of rules.py to leave out
     "start_date": None,  # YYYY-MM-DD: the catch-up offers no day before it, e.g. the day you started
     "date_order": None,  # dmy, mdy or ymd: how 14/11/26 reads; your locale's (LC_TIME) when not set
     "summary_width": None,  # the cards' Jira summaries offered in the review's questions: whole, or cut to this
@@ -142,36 +145,95 @@ def expand(path):
     return path and os.path.expanduser(path)
 
 
-_user, ERROR = load_config()
-SETTINGS = merged(_user)
-PROBLEMS = problems(_user)
+# what the rest of the program reads, set from the user's config by apply(): the lists, sets and dicts
+# the other modules hold are updated in place, so reload() reaches them
+SETTINGS, PROBLEMS, ERROR = {}, [], None
+CARD_PREFIXES, IGNORED_FOLDERS, FOLDER_CARDS, RULES, DISABLED_DEFAULT_RULES = [], [], [], [], []
+RETIRED_CARDS, TRACKER = set(), {}
 
-ACTIVITYWATCH_URL = SETTINGS["activitywatch_url"]
-CARD_PREFIXES = SETTINGS["card_prefixes"]
-TOOLING = re.compile("|".join(map(re.escape, SETTINGS["tooling_keywords"])) or r"(?!)", re.I)
-RULES = SETTINGS["rules"]
-SUMMARY_WIDTH = SETTINGS["summary_width"] if valid_width(SETTINGS["summary_width"]) else None
-START_DATE = iso_date(SETTINGS["start_date"])
-DATE_ORDER = SETTINGS["date_order"] if SETTINGS["date_order"] in ("dmy", "mdy", "ymd") else locale_order()
-DURING_AGENTS = (SETTINGS["your_time_during_agent_turns"]
-                 if SETTINGS["your_time_during_agent_turns"] in DURING_AGENTS_CHOICES else "other_cards")
-IGNORED_FOLDERS = [os.path.normpath(expand(p)) for p in SETTINGS["ignored_folders"]]
-# the longest first: a subfolder's card wins over its parent's
-FOLDER_CARDS = sorted(((k if os.sep not in k and not k.startswith("~") else os.path.normpath(expand(k)), v)
-                       for k, v in SETTINGS["folder_cards"].items()), key=lambda kv: -len(kv[0]))
+
+def apply(user, error=None):
+    """the settings of the user's config (the defaults where it says nothing) as the module's values"""
+    global SETTINGS, PROBLEMS, ERROR, ACTIVITYWATCH_URL, TOOLING, SUMMARY_WIDTH, START_DATE, DATE_ORDER, DURING_AGENTS
+    global SETTLE, BREAK_GAP, MERGE_GAP, JOIN_GAP, ROUND, ROUND_MODE, TOOLING_CARD, FALLBACK_CARD, TRACKER_HOST, JIRA_KEY
+    SETTINGS = merged(user)
+    PROBLEMS = problems(user)
+    ERROR = error
+    ACTIVITYWATCH_URL = SETTINGS["activitywatch_url"]
+    CARD_PREFIXES[:] = SETTINGS["card_prefixes"]
+    TOOLING = re.compile("|".join(map(re.escape, SETTINGS["tooling_keywords"])) or r"(?!)", re.I)
+    RULES[:] = SETTINGS["rules"]
+    SETTINGS["rules"] = RULES
+    DISABLED_DEFAULT_RULES[:] = SETTINGS["disabled_default_rules"]
+    SUMMARY_WIDTH = SETTINGS["summary_width"] if valid_width(SETTINGS["summary_width"]) else None
+    START_DATE = iso_date(SETTINGS["start_date"])
+    DATE_ORDER = SETTINGS["date_order"] if SETTINGS["date_order"] in ("dmy", "mdy", "ymd") else locale_order()
+    DURING_AGENTS = (SETTINGS["your_time_during_agent_turns"]
+                     if SETTINGS["your_time_during_agent_turns"] in DURING_AGENTS_CHOICES else "other_cards")
+    IGNORED_FOLDERS[:] = [os.path.normpath(expand(p)) for p in SETTINGS["ignored_folders"]]
+    # the longest first: a subfolder's card wins over its parent's
+    FOLDER_CARDS[:] = sorted(((k if os.sep not in k and not k.startswith("~") else os.path.normpath(expand(k)), v)
+                              for k, v in SETTINGS["folder_cards"].items()), key=lambda kv: -len(kv[0]))
+    timing = {k: dt.timedelta(minutes=v) for k, v in SETTINGS["timing"].items() if k != "round_mode"}
+    SETTLE, BREAK_GAP, MERGE_GAP, JOIN_GAP = timing["settle"], timing["break_gap"], timing["merge_gap"], timing["join_gap"]
+    ROUND = SETTINGS["timing"]["round"]
+    ROUND_MODE = SETTINGS["timing"]["round_mode"] if SETTINGS["timing"]["round_mode"] in ROUND_MODES else "nearest"
+    TRACKER.clear()
+    TRACKER.update(SETTINGS["tracker"])
+    TOOLING_CARD = TRACKER["tooling_card"]
+    FALLBACK_CARD = TRACKER["fallback_card"]
+    RETIRED_CARDS.clear()
+    RETIRED_CARDS.update(TRACKER["retired_cards"])
+    # the host of the card pages: the configured site, or any Atlassian cloud site
+    TRACKER_HOST = re.escape(TRACKER["site"]) if TRACKER["site"] else r"[\w-]+\.atlassian\.net"
+    JIRA_KEY = re.compile(rf"{TRACKER_HOST}/(?:browse/|.*[?&]selectedIssue=)([A-Z][A-Z0-9]*-\d+)")
+
+
+def reload():
+    """the config file read again: what a running `timelog serve` does after the page changed it. An
+    unreadable file leaves the settings as they were"""
+    user, error = load_config()
+    if error:
+        raise SystemExit(f"# {error}")
+    apply(user)
+
+
+BACKUPS_KEPT = 30
+
+
+def save_user(user):
+    """writes the user's config (a copy of the file before kept, the last BACKUPS_KEPT of them) and
+    reads it again"""
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    if os.path.exists(CONFIG):
+        shutil.copy2(CONFIG, f"{CONFIG}.bak-{dt.datetime.now():%Y%m%d-%H%M%S-%f}")
+        for old in sorted(glob.glob(f"{CONFIG}.bak-*"))[:-BACKUPS_KEPT]:
+            os.remove(old)
+    temporary = f"{CONFIG}.new"
+    with open(temporary, "w") as f:
+        json.dump(user, f, indent=1, ensure_ascii=False)
+    os.replace(temporary, CONFIG)
+    apply(user)
+
+
+def edit_user(change):
+    """`change(user)` on the config file's content, saved: the rest of the file kept as it is"""
+    user, error = load_config()
+    if error:
+        raise SystemExit(f"# nothing changed: {error}")
+    change(user)
+    save_user(user)
 
 
 def add_rule(rule):
     """puts `rule` first in the config file's rules, the rest of the file kept: the latest answer
     is the most precise one"""
-    user, error = load_config()
-    if error:
-        raise SystemExit(f"# no rule added: {error}")
-    user["rules"] = [rule] + [r for r in user.get("rules", []) if r.get("regex") != rule["regex"]]
-    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
-    with open(CONFIG, "w") as f:
-        json.dump(user, f, indent=1, ensure_ascii=False)
-    RULES[:] = user["rules"]
+    def put(user):
+        user["rules"] = [rule] + [r for r in user.get("rules", []) if r.get("regex") != rule["regex"]]
+    try:
+        edit_user(put)
+    except SystemExit as e:
+        raise SystemExit(str(e.code).replace("nothing changed", "no rule added"))
 
 
 def folder_card(path):
@@ -190,18 +252,5 @@ def ignored(cwd):
     return any(cwd == p or cwd.startswith(p + os.sep) for p in IGNORED_FOLDERS)
 
 
-_timing = {k: dt.timedelta(minutes=v) for k, v in SETTINGS["timing"].items() if k != "round_mode"}
-SETTLE = _timing["settle"]
-BREAK_GAP = _timing["break_gap"]
-MERGE_GAP = _timing["merge_gap"]
-JOIN_GAP = _timing["join_gap"]
-ROUND = SETTINGS["timing"]["round"]
-ROUND_MODE = SETTINGS["timing"]["round_mode"] if SETTINGS["timing"]["round_mode"] in ROUND_MODES else "nearest"
-
-TRACKER = SETTINGS["tracker"]
-TOOLING_CARD = TRACKER["tooling_card"]
-FALLBACK_CARD = TRACKER["fallback_card"]
-RETIRED_CARDS = set(TRACKER["retired_cards"])
-# the host of the card pages: the configured site, or any Atlassian cloud site
-TRACKER_HOST = re.escape(TRACKER["site"]) if TRACKER["site"] else r"[\w-]+\.atlassian\.net"
-JIRA_KEY = re.compile(rf"{TRACKER_HOST}/(?:browse/|.*[?&]selectedIssue=)([A-Z][A-Z0-9]*-\d+)")
+_user, _error = load_config()
+apply(_user, _error)

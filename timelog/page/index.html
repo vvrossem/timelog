@@ -16,7 +16,7 @@ try {
 <body>
 <main>
   <header>
-    <h1><span class="app">timelog</span><span id="day-label"></span></h1>
+    <h1><span class="app">timelog</span><span id="day-label"></span><span id="settings-label">Settings</span></h1>
     <span id="pushed" class="badge" hidden>handed over</span>
     <button id="todo-badge" class="badge todo" hidden></button>
     <button id="push-open" class="primary" hidden>Send to Jira…</button>
@@ -29,6 +29,7 @@ try {
       <button id="next" title="The day after" aria-label="The day after">›</button>
       <button id="today">Today</button>
       <button id="reload" title="Read ActivityWatch again">Refresh</button>
+      <button id="settings-open" aria-pressed="false" title="Default cards, the rules that give a card to a title, folders">Settings</button>
     </div>
   </header>
   <nav id="pending" class="pending" aria-label="Days not sent to Jira" hidden></nav>
@@ -36,6 +37,13 @@ try {
     <span class="spinner" aria-hidden="true"></span><span id="busy-text"></span><span id="busy-secs" class="secs"></span>
   </div>
   <div id="status" class="status" role="status"></div>
+
+  <section id="settings-page" class="settings-page" aria-labelledby="settings-title" hidden>
+    <div class="card">
+      <div class="detail-bar"><h2 id="settings-title">Settings</h2><button id="settings-back" type="button">Back to the day</button></div>
+      <div id="settings-body"></div>
+    </div>
+  </section>
 
   <section class="card">
     <div class="toolbar">

@@ -131,6 +131,12 @@ asks "From now on too?" and offers rules from the narrowest: the title, the wind
 session's title, the site of a tab, the repository of an editor. The rule you pick goes first in
 `rules`. A page that shows a card gets no rule: what it shows always wins.
 
+A built-in rule is left out by its regex in `disabled_default_rules`. `timelog serve` edits `rules`,
+`disabled_default_rules`, `folder_cards`, `tooling_keywords` and `tracker.admin_card`, `tooling_card`,
+`fallback_card`, `retired_cards` through `config.edit_user`: the file's other keys kept, a copy beside it,
+then `config.apply` sets the module's values again (the lists and dicts the other modules hold are updated in
+place), so no restart is needed.
+
 ## Worklogs
 
 A card makes one worklog a day: the time anything worked on it, its lanes counted once. It

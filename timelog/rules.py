@@ -27,6 +27,11 @@ DEFAULT_RULES = [
 ]
 
 
+def active_defaults():
+    """the default rules, but those the config leaves out (`disabled_default_rules`, their regex)"""
+    return [r for r in DEFAULT_RULES if r["regex"] not in config.DISABLED_DEFAULT_RULES]
+
+
 def scopes(piece):
     """(what it covers, rule without its card) for the rules that would cover `piece`, narrowest
     first: its title, window, or agent session; the site of a tab; an editor's repository on any
@@ -67,7 +72,7 @@ def default_name(string, kind=None):
 
 def match(string, rules=None, kind=None):
     """(rule, name, card) of the first rule matching the string; (None, default name, None) without"""
-    for rule in (config.RULES if rules is None else rules) + DEFAULT_RULES:
+    for rule in (config.RULES if rules is None else rules) + active_defaults():
         m = re.search(rule["regex"], string)
         if m:
             name = fill(rule["name"], m) if rule.get("name") else default_name(string, kind)
