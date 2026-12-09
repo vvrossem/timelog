@@ -38,6 +38,28 @@ class Unavailable(Exception):
     """what the page asks for needs Jira, which isn't set up or doesn't answer"""
 
 
+CHANGED = "the day changed since the page read it: refresh"
+
+
+def picked_question(asked, item):
+    """the number of the question `item` names by its `question` number and `start`: Stale when the
+    day changed since the page read it"""
+    i = item.get("question") if isinstance(item, dict) else None
+    if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
+        raise Stale(CHANGED)
+    return i
+
+
+def picked_entry(day, item):
+    """the number of the entry `item` names by its `n` and `start`: Stale when the day changed since
+    the page read it"""
+    n = item.get("n") if isinstance(item, dict) else None
+    if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
+            or day["entries"][n - 1].start.isoformat() != item.get("start"):
+        raise Stale(CHANGED)
+    return n
+
+
 def comment_of(body):
     """the worklog comment given along with an answer, on one line: empty when none"""
     text = body.get("comment")
@@ -60,9 +82,7 @@ def answer(date, built, body):
     active, else dropped), with `scope`, the rule it becomes from now on, or none. The questions about
     the same page or window take it too, as in the terminal. Returns how many questions it answered"""
     asked = built["asked"]
-    i = body.get("question")
-    if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != body.get("start"):
-        raise Stale("the day changed since the page read it: refresh")
+    i = picked_question(asked, body)
     row, q = asked[i]
     task = card_of(body)
     text = comment_of(body)
@@ -126,9 +146,7 @@ def answer_many(date, built, body):
     text = comment_of(body)
     seen, answered = set(), []
     for item in items:
-        i = item.get("question") if isinstance(item, dict) else None
-        if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
-            raise Stale("the day changed since the page read it: refresh")
+        i = picked_question(asked, item)
         if i not in seen:
             seen.add(i)
             answered.append((asked[i][0], task))
@@ -146,9 +164,7 @@ def stretch_rows(built, body):
         raise Invalid("no stretch")
     seen, rows = set(), []
     for item in items:
-        i = item.get("question") if isinstance(item, dict) else None
-        if not isinstance(i, int) or not 0 <= i < len(asked) or asked[i][1].mark[0].isoformat() != item.get("start"):
-            raise Stale("the day changed since the page read it: refresh")
+        i = picked_question(asked, item)
         if i in seen:
             continue
         seen.add(i)
@@ -185,11 +201,7 @@ def merge_into_row(date, built, body, rows):
     day = built["day"]
     tasks = set()
     for item in body["entries"]:
-        n = item.get("n") if isinstance(item, dict) else None
-        if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
-                or day["entries"][n - 1].start.isoformat() != item.get("start"):
-            raise Stale("the day changed since the page read it: refresh")
-        tasks.add(day["entries"][n - 1].task)
+        tasks.add(day["entries"][picked_entry(day, item) - 1].task)
     if len(tasks) != 1 or model.is_unattributed(next(iter(tasks))):
         raise Invalid("pick rows of one card to add the stretches to")
     task = next(iter(tasks))
@@ -228,11 +240,7 @@ def set_entries(date, built, body):
         raise Invalid("no entry")
     numbers = []
     for item in wanted:
-        n = item.get("n") if isinstance(item, dict) else None
-        if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
-                or day["entries"][n - 1].start.isoformat() != item.get("start"):
-            raise Stale("the day changed since the page read it: refresh")
-        numbers.append(n)
+        numbers.append(picked_entry(day, item))
     task = card_of(body)
     text = comment_of(body)
     line = [day["entries"][n - 1] for n in numbers]
@@ -260,11 +268,7 @@ def split_entry(date, built, body):
         raise Invalid("no entry")
     numbers = []
     for item in wanted:
-        n = item.get("n") if isinstance(item, dict) else None
-        if not isinstance(n, int) or not 1 <= n <= len(day["entries"]) \
-                or day["entries"][n - 1].start.isoformat() != item.get("start"):
-            raise Stale("the day changed since the page read it: refresh")
-        numbers.append(n)
+        numbers.append(picked_entry(day, item))
     task = card_or_open(body)
     text = comment_of(body)
     start, end = time_of(date, body, "start"), time_of(date, body, "end")
@@ -298,7 +302,7 @@ def comment(date, built, body):
     if not isinstance(text, str) or len(text) > 2000:
         raise Invalid("a comment of 2000 characters at most")
     if task not in {e.task for e in day["entries"]}:
-        raise Stale("the day changed since the page read it: refresh")
+        raise Stale(CHANGED)
     daily.correct(day, {}, set(), comments={task: " ".join(text.split())})
     answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return 1
@@ -355,10 +359,10 @@ def undo(date, built, body):
         found = next((o for o in day.get("overrides", []) if o["to"] == config.DROP and o["start"] == start
                       and o["end"] == end and o.get("lane") == body.get("lane")), None)
         if found is None:
-            raise Stale("the day changed since the page read it: refresh")
+            raise Stale(CHANGED)
         day["overrides"].remove(found)
     else:
-        raise Stale("the day changed since the page read it: refresh")
+        raise Stale(CHANGED)
     store.save_day(date, day, quiet=True)
     return 1
 
@@ -543,7 +547,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             date = date_of({"date": [str(body.get("date", ""))]})
             with self.busy():
                 if date not in self.built:
-                    raise Stale("the day changed since the page read it: refresh")
+                    raise Stale(CHANGED)
                 with style.working("saving"):
                     count = ACTIONS[path](date, self.built[date], body)
                 self.built.clear()  # rebuilt with the answer on the next read
