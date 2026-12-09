@@ -34,6 +34,10 @@ class Stale(ValueError):
     """the page shows another build of the day than the server holds"""
 
 
+class Unavailable(Exception):
+    """what the page asks for needs Jira, which isn't set up or doesn't answer"""
+
+
 def comment_of(body):
     """the worklog comment given along with an answer, on one line: empty when none"""
     text = body.get("comment")
@@ -377,6 +381,73 @@ PAGE_ASSETS = {
 }
 
 
+def progress(query):
+    started = Handler.started
+    return {"busy": started is not None, "doing": style.doing(Handler.worker),
+            "seconds": round(time.monotonic() - started) if started is not None else 0}
+
+
+def search(query):
+    """Jira's cards with the words typed: Jira alone, nothing of the day"""
+    text = query.get("q", [""])[0].strip()
+    if not 2 <= len(text) <= 100:
+        raise Invalid("2 to 100 characters to search")
+    if not jira_rest.available():
+        raise Unavailable(jira_rest.unavailable())
+    found = jira_rest.find(jira_rest.Client(), text)
+    return {"cards": [{"task": k, "summary": s, "why": "Jira"} for k, s in found.items()]}
+
+
+ANSWERED_MEANWHILE = {  # not under busy(): while the day is built or changed
+    "/api/pending": lambda query: {"days": views.pending_view()},
+    "/api/progress": progress,
+    "/api/search": search,
+}
+
+
+def entry_asked(date, built, query):
+    day = built["day"]
+    n = query.get("n", [""])[0]
+    if not n.isdigit() or not 1 <= int(n) <= len(day["entries"]):
+        raise Invalid(f"no entry {n} on {date}")
+    return views.entry_view(day, built["events"], int(n))
+
+
+def card_asked(date, built, query):
+    day = built["day"]
+    task = query.get("task", [""])[0]
+    if task not in {e.task for e in day["entries"]}:
+        raise Invalid(f"no {task!r} on {date}")
+    return views.card_view(day, built["events"], task)
+
+
+def rule_test(date, built, query):
+    index = query.get("index", [""])[0]
+    try:
+        return settings.rule_test(built["events"], query.get("regex", [""])[0],
+                                  int(index) if index.isdigit() else None)
+    except settings.Invalid as e:
+        raise Invalid(str(e))
+
+
+def row_asked(date, built, query):
+    day = built["day"]
+    numbers = query.get("n", [""])[0].split(",")
+    if not all(n.isdigit() and 1 <= int(n) <= len(day["entries"]) for n in numbers):
+        raise Invalid(f"no entries {','.join(numbers)} on {date}")
+    return views.row_view(day, built["events"], [int(n) for n in numbers])
+
+
+DAY_VIEWS = {  # view(date, the day built, query), under busy()
+    "/api/day": lambda date, built, query: views.day_view(date, built),
+    "/api/entry": entry_asked,
+    "/api/plan": lambda date, built, query: views.plan_view(date, built),
+    "/api/card": card_asked,
+    "/api/rule-test": rule_test,
+    "/api/row": row_asked,
+}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     built = {}  # the last day built, by date: entry N and question I are the ones the page shows
     lock = threading.Lock()  # one build or change at a time; /api/progress answers meanwhile
@@ -432,68 +503,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 filename, kind = PAGE_ASSETS[url.path]
                 asset = importlib.resources.files("timelog").joinpath("page", filename).read_bytes()
                 return self.send(200, asset, kind)
-            if url.path == "/api/pending":  # not under busy(): the day can be read meanwhile
-                return self.send(200, {"days": views.pending_view()})
-            if url.path == "/api/progress":
-                started = Handler.started
-                return self.send(200, {"busy": started is not None, "doing": style.doing(Handler.worker),
-                                       "seconds": round(time.monotonic() - started) if started is not None else 0})
-            if url.path == "/api/day":
-                date = date_of(query)
-                with self.busy():
-                    self.built.clear()  # read ActivityWatch again
-                    return self.send(200, views.day_view(date, self.day(date)))
-            if url.path == "/api/entry":
-                date = date_of(query)
-                with self.busy():
-                    day, events = self.day(date)["day"], self.day(date)["events"]
-                    n = query.get("n", [""])[0]
-                    if not n.isdigit() or not 1 <= int(n) <= len(day["entries"]):
-                        raise Invalid(f"no entry {n} on {date}")
-                    return self.send(200, views.entry_view(day, events, int(n)))
-            if url.path == "/api/search":
-                text = query.get("q", [""])[0].strip()
-                if not 2 <= len(text) <= 100:
-                    raise Invalid("2 to 100 characters to search")
-                if not jira_rest.available():
-                    return self.send(503, {"error": jira_rest.unavailable()})
-                found = jira_rest.find(jira_rest.Client(), text)  # not under busy(): Jira alone, nothing of the day
-                return self.send(200, {"cards": [{"task": k, "summary": s, "why": "Jira"} for k, s in found.items()]})
-            if url.path == "/api/plan":
-                date = date_of(query)
-                with self.busy():
-                    return self.send(200, views.plan_view(date, self.day(date)))
-            if url.path == "/api/card":
-                date = date_of(query)
-                with self.busy():
-                    day, events = self.day(date)["day"], self.day(date)["events"]
-                    task = query.get("task", [""])[0]
-                    if task not in {e.task for e in day["entries"]}:
-                        raise Invalid(f"no {task!r} on {date}")
-                    return self.send(200, views.card_view(day, events, task))
+            if url.path in ANSWERED_MEANWHILE:
+                return self.send(200, ANSWERED_MEANWHILE[url.path](query))
             if url.path == "/api/settings":
                 with self.busy():
                     return self.send(200, settings_view())
-            if url.path == "/api/rule-test":
+            if url.path in DAY_VIEWS:
                 date = date_of(query)
                 with self.busy():
-                    index = query.get("index", [""])[0]
-                    try:
-                        return self.send(200, settings.rule_test(self.day(date)["events"], query.get("regex", [""])[0],
-                                                                 int(index) if index.isdigit() else None))
-                    except settings.Invalid as e:
-                        raise Invalid(str(e))
-            if url.path == "/api/row":
-                date = date_of(query)
-                with self.busy():
-                    day, events = self.day(date)["day"], self.day(date)["events"]
-                    numbers = query.get("n", [""])[0].split(",")
-                    if not all(n.isdigit() and 1 <= int(n) <= len(day["entries"]) for n in numbers):
-                        raise Invalid(f"no entries {','.join(numbers)} on {date}")
-                    return self.send(200, views.row_view(day, events, [int(n) for n in numbers]))
+                    if url.path == "/api/day":
+                        self.built.clear()  # read ActivityWatch again
+                    return self.send(200, DAY_VIEWS[url.path](date, self.day(date), query))
             return self.send(404, {"error": f"no {url.path}"})
         except Invalid as e:
             return self.send(400, {"error": str(e)})
+        except Unavailable as e:
+            return self.send(503, {"error": str(e)})
         except SystemExit as e:  # ActivityWatch doesn't answer, the config can't be read
             return self.send(503, {"error": str(e.code).removeprefix("# ")})
 
