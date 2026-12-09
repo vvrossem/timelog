@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from timelog import config, jira, jira_rest, model, sources, store, style, web
+from timelog import config, jira, jira_rest, model, sources, store, style, sync, web
 from helpers import DATE, FakeJira, at, ev, jira_worklog, mine, prompt, written_rules
 
 
@@ -637,6 +637,21 @@ def test_a_part_of_an_entry_you_added_is_cut_from_it(built):
 def test_the_part_gets_the_comment_given_with_it(built):
     cut(3, "10:35", "10:40", "XYZ-9", comment="  the   call  ")
     assert store.load_day(DATE)["comments"]["XYZ-9"] == "the call"
+
+
+def test_a_part_keeps_its_card_with_a_comment_of_its_own_in_the_cards_worklog(built):
+    web.comment(DATE, web.build(DATE), {"task": "DEF-2", "comment": "Daily"})
+    cut(3, "10:40", "10:50", "DEF-2", comment="1:1 w/ TL")
+    assert [s for s in spans_now() if s[0].startswith("DEF-2")] == [("DEF-2", "10:30", "10:40"), ("DEF-2: 1:1 w/ TL", "10:40", "10:50")]
+    web.Handler.built.clear()  # replayed when the day is built again
+    day = web.build(DATE)["day"]
+    assert [(w.card, w.comment) for w in sync.day_worklogs(day, day["entries"], model.card_regex()) if w.card == "DEF-2"] == [
+        ("DEF-2", "Daily; 1:1 w/ TL")]
+    n = [e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == "DEF-2: 1:1 w/ TL"][0]
+    cut(n, "10:40", "10:50", "DEF-2", comment="1:1 with TL")  # its comment changed: the card's own stays
+    day = web.build(DATE)["day"]
+    assert [(w.card, w.comment) for w in sync.day_worklogs(day, day["entries"], model.card_regex()) if w.card == "DEF-2"] == [
+        ("DEF-2", "Daily; 1:1 with TL")]
 
 
 def test_a_time_over_several_entries_is_cut_from_each_of_them(built):

@@ -502,6 +502,12 @@ def split_entry(date, built, body):
     task = card_or_open(body)
     text = comment_of(body)
     start, end = time_of(date, body, "start"), time_of(date, body, "end")
+    # the card that time has already, with a comment: a task of its own, to keep its comment apart
+    cards = model.card_regex()
+    if text and task not in (config.UNATTRIBUTED, config.DROP) and any(
+            jira.card_of_task(e.task, cards) == task and min(end, e.end) > max(start, e.start)
+            for e in (day["entries"][n - 1] for n in numbers)):
+        task = f"{task}: {text}"
     try:
         cut = daily.split(day, numbers, start, end, task)
     except ValueError as e:
