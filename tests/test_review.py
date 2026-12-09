@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from timelog import cli, config, jira, jira_rest, model, push, questions, review, reviewing, rules, sources, store, strip, sync, timeline
+from timelog import answering, cli, config, daily, jira, jira_rest, model, push, questions, review, reviewing, rules, sources, store, strip, sync, timeline
 from helpers import DATE, at, ev, mine, written_rules, ns, review_day, on, asked_day
 
 
@@ -32,7 +32,7 @@ def test_worklogs_entered_in_tempo_make_the_day_done(days, monkeypatch):
         review_day(days, monkeypatch, [fix], answer=answer)
         events = sources.day_events(DATE, None)
         monkeypatch.setattr(sources, "day_events", lambda date, cards: events if date == DATE else [])
-        assert [date for date, _day, _late in reviewing.pending_days(dt.date(2026, 10, 21))] == pending
+        assert [date for date, _day, _late in sync.pending_days(dt.date(2026, 10, 21))] == pending
     assert store.load_day(DATE)["entered"][0][::2] == ["ABC-1", 30]
 
 
@@ -59,7 +59,7 @@ def test_the_review_offers_the_days_not_handed_over_oldest_first(days, monkeypat
     by_date["2026-10-15"].append(on("2026-10-15", "10:00", "ABC-3", minutes=20))
     built.clear()
     pending = ["2026-10-15", "2026-10-16", "2026-10-19"]
-    assert [date for date, _day, _late in reviewing.pending_days(dt.date.fromisoformat(DATE))] == pending
+    assert [date for date, _day, _late in sync.pending_days(dt.date.fromisoformat(DATE))] == pending
     assert "2026-10-14" not in built  # handed over after it ended: not even rebuilt
 
     reviewed = []
@@ -186,7 +186,7 @@ def test_the_catch_up_starts_at_start_date(days, monkeypatch):
     built = []
     monkeypatch.setattr(sources, "day_events", lambda date, cards: built.append(date) or [on(date, "09:00", "ABC-1")])
     monkeypatch.setattr(config, "START_DATE", dt.date(2026, 10, 16))
-    assert [date for date, _day, _late in reviewing.pending_days(dt.date.fromisoformat(DATE))] == [
+    assert [date for date, _day, _late in sync.pending_days(dt.date.fromisoformat(DATE))] == [
         "2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]
     assert min(built) == "2026-10-16"  # the days before aren't even built
     assert config.problems({"start_date": "16.10.2026"}) == ["start_date: 16.10.2026 is not a date like 2026-11-16"]
@@ -264,7 +264,9 @@ def test_the_cards_you_give_are_asked_to_jira(days, monkeypatch):
         asked.append(sync.day_cards(a.date))
         jira.save(a.date, {"known": {c: {"summary": "x"} for c in asked[-1]}, "candidates": {}, "worklogs": []})
     monkeypatch.setattr(sync, "cmd_fetch", fetch)
-    monkeypatch.setattr(reviewing, "jira_rest", type("Up", (), {"available": staticmethod(lambda: True)}))
+    up = type("Up", (), {"available": staticmethod(lambda: True)})
+    monkeypatch.setattr(reviewing, "jira_rest", up)
+    monkeypatch.setattr(answering, "jira_rest", up)
     asked_day(days, monkeypatch, ["NEW-9", "q"])
     assert asked == [["ABC-1"], ["ABC-1", "NEW-9"]]  # the day built, then with the card you gave
 
@@ -322,9 +324,9 @@ def test_no_rule_is_offered_for_a_pr(days, monkeypatch, capsys):
         keys=("cosanum_odoo pull reques…",)), ev("11:00", None, "claude a2", minutes=10)._replace(
         keys=("cosanum_odoo pull request 3851",))]
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
-    day, gaps, _notes = reviewing.daily.build_day(DATE, events)
-    rows, labels = reviewing.review_rows(day, gaps, events)
-    asked = [q for _row, q in reviewing.questions_of(DATE, day, rows, labels, events)]
+    day, gaps, _notes = daily.build_day(DATE, events)
+    rows, labels = answering.review_rows(day, gaps, events)
+    asked = [q for _row, q in answering.questions_of(DATE, day, rows, labels, events)]
     assert [(q.scopes, q.sections[0][1][0].split("  ", 1)[1]) for q in asked if not q.gap] == [
         ([], "cosanum_odoo pull request 3851"), ([], "cosanum_odoo pull request 3851")]  # the window's name made whole
 
@@ -334,7 +336,7 @@ def test_the_summaries_offered_are_whole_unless_a_width_is_set(monkeypatch):
     known = {"ABC-1": {"summary": "Address on reports does not fit in the window"}}
     for width, shown in ((None, "Address on reports does not fit in the window"), (12, "Address on …")):
         monkeypatch.setattr(config, "SUMMARY_WIDTH", width)
-        assert reviewing.likely_cards(entries, at("09:30"), at("10:00"), known)[0] == ("ABC-1", shown, "just before")
+        assert answering.likely_cards(entries, at("09:30"), at("10:00"), known)[0] == ("ABC-1", shown, "just before")
     assert config.problems({"summary_width": 0}) == ["summary_width: 0 is not a number of characters above 0, or null"]
     assert config.problems({"summary_width": 60}) == config.problems({"summary_width": None}) == []
 
@@ -343,7 +345,7 @@ def test_the_comments_tell_when_and_where_each_task_was(days, monkeypatch, capsy
     events = [mine("09:00", "ABC-1", text="shop_odoo", minutes=20)._replace(keys=("shop_odoo",)),
               mine("11:00", "ABC-1", text="Slack - dev", minutes=10)._replace(keys=("Slack - dev",))]
     day = {"entries": timeline.build(events, [], at("18:00"))[0], "comments": {}}
-    where = reviewing.where_of(day, "ABC-1", events)
+    where = answering.where_of(day, "ABC-1", events)
     assert where == "09:00-09:20, 11:00-11:10 · shop_odoo, Slack - dev"
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     questions.ask_comments([("ABC-1", "09:00", "0h30", "invoice export", where)], dt.timedelta(minutes=30))
@@ -360,18 +362,18 @@ def test_the_questions_tell_what_little_there_is(days, monkeypatch):
               glance("Gmail", None, 0, 15), glance("Gmail", "XYZ-9", 15, 25), glance("Slack", None, 25, 45),
               mine("10:01", "ABC-2", minutes=30)._replace(keys=("stock_odoo",))]
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
-    day, gaps, _notes = reviewing.daily.build_day(DATE, events)
-    rows, labels = reviewing.review_rows(day, gaps, events)
+    day, gaps, _notes = daily.build_day(DATE, events)
+    rows, labels = answering.review_rows(day, gaps, events)
     asked = {q.span.split(" ")[0]: {label: lines for label, lines in q.sections if lines}
-             for _row, q in reviewing.questions_of(DATE, day, rows, labels, events)}
+             for _row, q in answering.questions_of(DATE, day, rows, labels, events)}
     assert asked["09:20-10:00"] == {"while it lasted": ["away from the keyboard the whole time"],
                                     "around it": ["until 09:20  shop_odoo (ABC-1)", "from  10:00  Gmail"]}
     # glances only: shown anyway, with the card a glance showed, which gives no time
     assert asked["10:00-10:01"] == {"what was open": [" 20s  Slack", " 15s  Gmail"],
                                     "cards shown": ["Gmail  XYZ-9 10s"],
                                     "around it": ["until 09:20  shop_odoo (ABC-1)", "from  10:01  stock_odoo (ABC-2)"]}
-    assert reviewing.gist('"""\n<ide_selection>x</ide_selection>\ninvoice export') == "invoice export"
-    assert reviewing.gist('<agent-message from="a1">report</agent-message>') == ""
+    assert answering.gist('"""\n<ide_selection>x</ide_selection>\ninvoice export') == "invoice export"
+    assert answering.gist('<agent-message from="a1">report</agent-message>') == ""
 
 
 def test_the_day_strip_shows_each_lane_and_the_question(monkeypatch):
@@ -430,9 +432,9 @@ def test_the_questions_name_each_window_s_app(days, monkeypatch):
               piece("10:00", 6, "Slack - dev", "slack"), piece("10:06", 4, "shop_odoo", "com.microsoft.VSCode"),
               piece("10:10", 20, "ABC-1 board", "firefox", "ABC-1")]
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
-    day, gaps, _notes = reviewing.daily.build_day(DATE, events)
-    rows, labels = reviewing.review_rows(day, gaps, events)
-    [(_row, q)] = reviewing.questions_of(DATE, day, rows, labels, events)
+    day, gaps, _notes = daily.build_day(DATE, events)
+    rows, labels = answering.review_rows(day, gaps, events)
+    [(_row, q)] = answering.questions_of(DATE, day, rows, labels, events)
     # Slack's name without "Slack - ", which its app says; the same page before and after, once, its
     # card left out as its name says it
     assert dict(q.sections) == {"what was open": ["  6m  Slack    dev", "  4m  VS Code  shop_odoo"],
@@ -460,11 +462,11 @@ def test_the_tempo_lines_line_up_in_a_terminal_only(monkeypatch, capsys):
 
 def test_around_it_and_the_cards_shown_skip_what_says_nothing(monkeypatch):
     flash = mine("10:00", "XYZ-9", kind="browser")._replace(until=at("10:00") + dt.timedelta(seconds=0.5), keys=("Gmail",))
-    assert reviewing.cards_shown([(at("10:00"), at("10:01"))], [flash]) == []  # under a second
+    assert answering.cards_shown([(at("10:00"), at("10:01"))], [flash]) == []  # under a second
     # a Meet tab before, its call after: the same page once
     tab = mine("09:50", "BS-1", kind="browser", minutes=10)._replace(keys=("Meet - Daily",), app="firefox")
     call = ev("10:10", "BS-1", "call", kind="call")._replace(until=at("10:30"), keys=("Meet - Daily",))
-    assert reviewing.around(at("10:00"), at("10:10"), [tab, call]) == [
+    assert answering.around(at("10:00"), at("10:10"), [tab, call]) == [
         "until 10:00 and from 10:10  Firefox  Meet - Daily (BS-1)"]
 
 
@@ -472,19 +474,19 @@ def test_a_call_s_page_open_as_a_tab_too_counts_its_time_once():
     call = ev("10:00", "BS-1", "call", kind="call")._replace(until=at("10:20"), keys=("Meet - Daily",))
     tab = mine("10:05", "BS-1", kind="browser", minutes=10)._replace(keys=("Meet - Daily",), app="firefox")
     entry = model.Entry("BS-1", at("10:00"), at("10:20"), "auto", ("call", "me browser"))
-    assert reviewing.largest_pieces([entry], [entry], [call, tab])[0] == [("Meet - Daily", dt.timedelta(minutes=20))]
+    assert answering.largest_pieces([entry], [entry], [call, tab])[0] == [("Meet - Daily", dt.timedelta(minutes=20))]
 
 
 def test_a_card_is_left_out_only_when_the_name_says_it_as_a_word():
     page = mine("09:50", "ABC-1", kind="browser", minutes=10)._replace(keys=("ABC-12 follow-up",), app="firefox")
-    assert reviewing.around(at("10:00"), at("10:10"), [page]) == ["until 10:00  Firefox  ABC-12 follow-up (ABC-1)"]
-    assert reviewing.cards_shown([(at("09:50"), at("10:00"))], [page]) == ["ABC-12 follow-up  ABC-1 10m"]
+    assert answering.around(at("10:00"), at("10:10"), [page]) == ["until 10:00  Firefox  ABC-12 follow-up (ABC-1)"]
+    assert answering.cards_shown([(at("09:50"), at("10:00"))], [page]) == ["ABC-12 follow-up  ABC-1 10m"]
 
 
 def test_a_card_in_the_page_s_name_isn_t_repeated_and_a_rule_names_the_app(monkeypatch):
     jira_tab = mine("10:00", "SHOP-2168", kind="browser")._replace(until=at("10:00") + dt.timedelta(seconds=58),
                                                                     keys=("SHOP-2168",))
-    assert reviewing.cards_shown([(at("10:00"), at("10:01"))], [jira_tab]) == ["SHOP-2168  58s"]
+    assert answering.cards_shown([(at("10:00"), at("10:01"))], [jira_tab]) == ["SHOP-2168  58s"]
     window = mine("10:00", None)._replace(text="Release notes draft - shop_odoo - Visual Studio Code",
                                           keys=("Release notes draft",), app="com.microsoft.VSCode")
     [(what, rule)] = rules.scopes(window)
