@@ -15,6 +15,7 @@ import time
 import urllib.parse
 import webbrowser
 
+from . import answering
 from . import cli
 from . import config
 from . import daily
@@ -22,7 +23,6 @@ from . import jira
 from . import jira_rest
 from . import model
 from . import questions
-from . import reviewing
 from . import settings
 from . import sources
 from . import store
@@ -43,9 +43,9 @@ def build(date):
     if fetched:  # the suggested comments take the summaries Jira gave
         daily.fill_comments(day, events, date)
     with style.working("preparing the questions"):
-        named = reviewing.named_rows(day, gaps, events)
-        rows, labels = reviewing.labelled(day, named)
-        asked = reviewing.questions_of(date, day, rows, labels, events)
+        named = answering.named_rows(day, gaps, events)
+        rows, labels = answering.labelled(day, named)
+        asked = answering.questions_of(date, day, rows, labels, events)
     return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked, "named": named,
             "jira": jira_note}
 
@@ -77,7 +77,7 @@ def offered_cards(date, day):
     """the cards to pick from, each with its summary and why it's offered: the day's, the ones to
     review, admin and tooling, then those of the days before, the latest first"""
     answer, cards = jira.load(date) or {"known": {}, "candidates": {}}, model.card_regex()
-    recent = reviewing.recent_cards(date)
+    recent = answering.recent_cards(date)
     out = {}
 
     def offer(task, why, summary=None):
@@ -225,23 +225,23 @@ def entry_view(day, events, n):
         "glances": [{"stream": stream, "label": label, "seconds": round(spent.total_seconds())}
                     for (stream, label), spent in glances],
         "prompts": [{"when": p.when.isoformat(), "text": p.text} for p in prompts],
-        "scopes": [what for what, _rule in reviewing.piece_scopes([entry], events)[1]],
+        "scopes": [what for what, _rule in answering.piece_scopes([entry], events)[1]],
     }
 
 
 def row_view(day, events, numbers):
     """what a row's entries hold, as a question shows it, and the rules a card given to them can become"""
     line = [day["entries"][n - 1] for n in numbers]
-    _name, scopes = reviewing.piece_scopes(line, events)
+    _name, scopes = answering.piece_scopes(line, events)
     return {"sections": [{"label": label, "lines": lines}
-                         for label, lines in reviewing.what_it_holds(line, day["entries"], events) if lines],
+                         for label, lines in answering.what_it_holds(line, day["entries"], events) if lines],
             "scopes": [what for what, _rule in scopes]}
 
 
 def card_view(day, events, task):
     """what to write a card's comment from, as `timelog notes` lists it: its PRs and its prompts"""
     prs, prompts = daily.card_refs(events, task, model.card_regex())
-    said = list(dict.fromkeys(filter(None, (reviewing.gist(p) for p in prompts))))
+    said = list(dict.fromkeys(filter(None, (answering.gist(p) for p in prompts))))
     return {"prs": [{"ref": ref, "title": title} for ref, title in prs.items()], "prompts": said[:20]}
 
 
@@ -256,7 +256,7 @@ def pending_view(today=None):
     changed = max((os.path.getmtime(p) for p in glob.glob(f"{config.DAY_DIR}/*.json")), default=0)
     with PENDING_LOCK:
         if PENDING.get("for") != (today.isoformat(), changed):
-            days = reviewing.pending_days(today)
+            days = sync.pending_days(today)
             PENDING.update({"for": (today.isoformat(), changed), "days": [
                 {"date": date, "label": daily.short_date(date), "logged": daily.logged(day) // dt.timedelta(minutes=1),
                  "late": sum((b - a for a, b in late), dt.timedelta()) // dt.timedelta(minutes=1) if late else None}
@@ -286,7 +286,7 @@ def give_comment(date, built, task, text):
     """the card's worklog comment for the day, as /api/comment sets it, once its answer is applied"""
     if text and task != config.DROP:
         daily.correct(built["day"], {}, set(), comments={task: text})
-        reviewing.saved_then_fetched(argparse.Namespace(date=date), built["day"], built["events"])
+        answering.saved_then_fetched(argparse.Namespace(date=date), built["day"], built["events"])
 
 
 def answer(date, built, body):
@@ -306,7 +306,7 @@ def answer(date, built, body):
         raise Invalid("no such scope for this question")
     answered = [(row, task)] + [(r, task) for j, (r, other) in enumerate(asked)
                                 if j != i and not other.gap and questions.same_piece(q.name, other.name)]
-    reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
+    answering.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
     give_comment(date, built, task, text)
     if scope is not None:
         daily.add_rule({**q.scopes[scope][1], "card": task})
@@ -344,7 +344,7 @@ def add_time(date, built, body):
                     and start <= e.start and e.end <= end}
     daily.correct(day, {}, replaced, comments={task: text} if text else None,
                   added=[model.Entry(task, start, end, "manual", ("manual",))])
-    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return len(replaced)
 
 
@@ -366,7 +366,7 @@ def answer_many(date, built, body):
         if i not in seen:
             seen.add(i)
             answered.append((asked[i][0], task))
-    reviewing.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
+    answering.apply_answers(argparse.Namespace(date=date), built["day"], built["events"], answered)
     give_comment(date, built, task, text)
     return len(answered)
 
@@ -409,7 +409,7 @@ def merge_stretches(date, built, body):
     renames = {n: task for n in numbers if day["entries"][n - 1].task != task}
     if renames:
         daily.correct(day, renames, set())
-        reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+        answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return len(rows)
 
 
@@ -427,7 +427,7 @@ def merge_into_row(date, built, body, rows):
     if len(tasks) != 1 or model.is_unattributed(next(iter(tasks))):
         raise Invalid("pick rows of one card to add the stretches to")
     task = next(iter(tasks))
-    reviewing.apply_answers(argparse.Namespace(date=date), day, built["events"], [(row, task) for row in rows])
+    answering.apply_answers(argparse.Namespace(date=date), day, built["events"], [(row, task) for row in rows])
     return len(rows)
 
 
@@ -470,14 +470,14 @@ def set_entries(date, built, body):
     task = card_of(body)
     text = comment_of(body)
     line = [day["entries"][n - 1] for n in numbers]
-    scope, scopes = body.get("scope"), reviewing.piece_scopes(line, events)[1]
+    scope, scopes = body.get("scope"), answering.piece_scopes(line, events)[1]
     if scope is not None and (not isinstance(scope, int) or not 0 <= scope < len(scopes) or task == config.DROP):
         raise Invalid("no such scope for these entries")
     if task == config.DROP:
         daily.correct(day, {}, set(numbers))
     else:
         daily.correct(day, {n: task for n in numbers}, set())
-    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, events)
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, events)
     give_comment(date, built, task, text)
     if scope is not None:
         daily.add_rule({**scopes[scope][1], "card": task})
@@ -512,7 +512,7 @@ def split_entry(date, built, body):
         cut = daily.split(day, numbers, start, end, task)
     except ValueError as e:
         raise Invalid(str(e))
-    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     give_comment(date, built, task, text if task != config.UNATTRIBUTED else "")
     return cut
 
@@ -534,7 +534,7 @@ def comment(date, built, body):
     if task not in {e.task for e in day["entries"]}:
         raise Stale("the day changed since the page read it: refresh")
     daily.correct(day, {}, set(), comments={task: " ".join(text.split())})
-    reviewing.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return 1
 
 

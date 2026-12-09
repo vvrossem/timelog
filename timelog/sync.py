@@ -1,6 +1,7 @@
 """Jira: what it knows of the day's cards (`fetch`), and the worklogs sent to it (`push`)"""
 import datetime as dt
 import json
+import os
 import sys
 from collections import defaultdict
 
@@ -197,3 +198,45 @@ def send(date, day, client, actions):
             style.note(f"{done}, then stopped at {len(sent) + len(deleted) + 1} of {len(todo)}", "yellow")
         else:
             print(style.paint(f"✓ {done}", "green") if style.on() else f"# {done}")
+
+
+CATCH_UP_DAYS = 14
+
+
+def pending_days(today):
+    """(date, day, late) of the days before today, up to CATCH_UP_DAYS and from start_date, that weren't
+    handed over: never pushed nor entered in Tempo, or with daily.LATE_WORK at a stretch that the day
+    handed over doesn't have. A day handed over isn't reviewed again for the rest: rebuilt by a
+    later timelog, it could move worklogs you sent. `late`: for a day handed over, the stretches
+    worked that it doesn't have, the only ones its review asks about; None otherwise"""
+    cards = model.card_regex()
+    out = []
+    for back in range(CATCH_UP_DAYS, 0, -1):
+        if config.START_DATE and today - dt.timedelta(days=back) < config.START_DATE:
+            continue
+        date = (today - dt.timedelta(days=back)).isoformat()
+        saved = store.load_day(date)
+        handed = saved and (saved["pushed"] or saved.get("entered"))
+        if handed and saved_at(date, saved) >= midnight_after(date):
+            continue
+        day, _gaps, _notes = daily.build_day(date, sources.day_events(date, cards), rebuild=True)
+        if not day["entries"]:
+            continue
+        if handed:
+            late = daily.late_work(day["entries"], saved["entries"])
+            if late:
+                out.append((date, daily.build_day(date, sources.day_events(date, cards))[0], late))
+            continue
+        out.append((date, day, None))
+    return out
+
+
+def saved_at(date, day):
+    """when the day was last saved; the file's time for the days saved before it was kept"""
+    if day.get("saved"):
+        return dt.datetime.fromisoformat(day["saved"])
+    return dt.datetime.fromtimestamp(os.path.getmtime(store.day_path(date))).astimezone()
+
+
+def midnight_after(date):
+    return model.at((dt.date.fromisoformat(date) + dt.timedelta(days=1)).isoformat(), "00:00")

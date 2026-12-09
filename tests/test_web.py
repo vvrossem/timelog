@@ -569,7 +569,7 @@ def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, 
         calls.append(today)
         day = {"entries": [model.Entry("ABC-1", at("09:00"), at("10:30"), "auto", ("me focus",))]}
         return [("2026-10-19", day, None), ("2026-10-16", day, [(at("17:00"), at("17:20"))])]
-    monkeypatch.setattr(web.reviewing, "pending_days", pending)
+    monkeypatch.setattr(web.sync, "pending_days", pending)
     monkeypatch.setattr(web, "PENDING", {})
     days = json.loads(call(server, "/api/pending")[2])["days"]
     assert days == [{"date": "2026-10-19", "label": "Mon 19.10", "logged": 90, "late": None},
