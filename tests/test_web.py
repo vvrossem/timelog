@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from timelog import config, jira, jira_rest, model, sources, store, style, sync, web
+from timelog import config, jira, jira_rest, model, sources, store, style, sync, views, web
 from helpers import DATE, FakeJira, at, ev, jira_worklog, mine, prompt, written_rules
 
 
@@ -31,11 +31,11 @@ def built(days, monkeypatch):
     monkeypatch.setattr(sources, "day_events", lambda date, cards: day_events())
     monkeypatch.setattr(web.Handler, "built", {})
     monkeypatch.setattr(config, "CACHE_DIR", str(days))
-    monkeypatch.setattr(web, "ASKED", set())
+    monkeypatch.setattr(views, "ASKED", set())
 
 
 def test_the_day_has_a_lane_per_agent_session_and_flags_what_to_answer(built, days):
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert view["lanes"] == ["you", "agent s1"]
     assert [(e["n"], e["task"], e["lane"], e["kind"]) for e in view["entries"]] == [
         (1, "ABC-1", "agent s1", "agent"), (2, "?", "you", "todo"), (3, "DEF-2", "you", "work"), (4, "?", "you", "todo")]
@@ -49,7 +49,7 @@ def test_the_day_has_a_lane_per_agent_session_and_flags_what_to_answer(built, da
 
 
 def test_the_questions_are_the_reviews(built):
-    asked = web.day_view(DATE, web.build(DATE))["questions"]
+    asked = views.day_view(DATE, views.build(DATE))["questions"]
     assert [(q["kind"], q["span"], q["entries"]) for q in asked] == [
         ("nothing active", "09:30-10:00 · 0h30", []), ("your windows", "10:00-10:20 · 0h20", [2]),
         ("nothing active", "10:50-11:30 · 0h40", []), ("your windows", "11:30-11:45 · 0h15", [4])]
@@ -60,7 +60,7 @@ def test_the_questions_are_the_reviews(built):
 
 
 def test_the_day_is_listed_per_card_in_the_reviews_rows(built):
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [(r["task"], r["lane"], r["kind"], r["entries"], r["question"]) for r in view["rows"]] == [
         ("ABC-1", "agent s1", "agent", [1], None), ("?", "you", "todo", [2], 1),
         ("DEF-2", "you", "work", [3], None), ("?", "you", "todo", [4], 3)]
@@ -73,14 +73,14 @@ def test_your_entries_of_a_card_close_together_are_one_row(days, monkeypatch):
     events = [mine("10:00", "DEF-2", minutes=10), mine("10:10", "XYZ-9", minutes=15), mine("10:25", "DEF-2", minutes=10)]
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
     monkeypatch.setattr(web.Handler, "built", {})
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [(r["task"], r["entries"], r["minutes"]) for r in view["rows"]] == [("DEF-2", [1, 3], 20), ("XYZ-9", [2], 15)]
     assert [(g["task"], g["minutes"]) for g in view["groups"]] == [("DEF-2", 20), ("XYZ-9", 15)]
 
 
 def test_a_row_you_added_says_so(built):
     answer("09:30", "ABC-1")  # the stretch with nothing active becomes an entry you added
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     rows = view["rows"]
     assert [(r["start"][11:16], r["task"], r["name"]) for r in rows if r["lane"] == "you"][:1] == [
         ("09:30", "ABC-1", "added by you")]
@@ -89,8 +89,8 @@ def test_a_row_you_added_says_so(built):
 
 
 def test_a_row_shows_what_it_holds_and_the_rules_it_can_become(built):
-    b = web.build(DATE)
-    row = web.row_view(b["day"], b["events"], [2])
+    b = views.build(DATE)
+    row = views.row_view(b["day"], b["events"], [2])
     assert row == {"sections": [{"label": "what was open", "lines": [" 20m  libreoffice  Q4 planning.ods"]}],
                    "scopes": ['the libreoffice window "Q4 planning.ods"']}
 
@@ -112,7 +112,7 @@ def test_the_cards_offered_say_what_they_are_and_why(built, monkeypatch):
     logged_on("2026-10-15", "OLD-1", "Retired")
     logged_on("2026-10-05", "FAR-1", "Too long ago")
     jira.save(DATE, {"known": {"ABC-1": {"summary": "Discount on invoice lines"}}, "candidates": {"GHI-3": "Refund rounding"}})
-    offered = web.day_view(DATE, web.build(DATE))["cards"]
+    offered = views.day_view(DATE, views.build(DATE))["cards"]
     assert [(c["task"], c["summary"], c["why"]) for c in offered] == [
         ("ABC-1", "Discount on invoice lines", "this day"), ("DEF-2", "", "this day"),
         ("GHI-3", "Refund rounding", "to review"), ("ADM-1", "Admin", "admin"), ("XYZ-9", "Invoice export", "Mon 19.10")]
@@ -122,12 +122,12 @@ def test_reading_the_day_asks_jira_about_its_cards_once(built, monkeypatch):
     fake = FakeJira({"ABC-1": {"summary": "Discount on invoice lines", "status": {"name": "Open"}}}, [])
     monkeypatch.setattr(jira_rest, "available", lambda: True)
     monkeypatch.setattr(jira_rest, "Client", lambda: fake)
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [g["summary"] for g in view["groups"]] == ["Discount on invoice lines", ""]  # DEF-2: Jira doesn't know it
     assert view["groups"][0]["comment"] == "Discount on invoice lines"  # suggested once Jira answered
     assert view["jira"] is None
     asked = len(fake.calls)
-    web.build(DATE)
+    views.build(DATE)
     assert len(fake.calls) == asked  # not again for a card Jira doesn't know
 
 
@@ -136,7 +136,7 @@ def test_jira_down_is_said_and_the_day_still_shown(built, monkeypatch):
         raise SystemExit("# Jira can't be reached (timed out) for POST /search/jql")
     monkeypatch.setattr(jira_rest, "available", lambda: True)
     monkeypatch.setattr(jira_rest, "Client", down)
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert view["jira"] == "Jira can't be reached (timed out) for POST /search/jql" and len(view["groups"]) == 2
 
 
@@ -153,48 +153,48 @@ def test_a_search_asks_jira_for_the_key_or_the_words(text, jql):
 
 def test_a_comment_is_saved_and_empty_brings_the_suggestion_back(built, monkeypatch):
     monkeypatch.setattr(web.daily, "default_comment", lambda task, *rest: f"worked on {task}")
-    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    group = views.day_view(DATE, views.build(DATE))["groups"][0]
     assert (group["task"], group["comment"], group["default"]) == ("ABC-1", "worked on ABC-1", True)
-    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "  Discount\non invoice lines "})
-    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    web.comment(DATE, views.build(DATE), {"task": "ABC-1", "comment": "  Discount\non invoice lines "})
+    group = views.day_view(DATE, views.build(DATE))["groups"][0]
     assert (group["comment"], group["default"]) == ("Discount on invoice lines", False)
     assert store.load_day(DATE)["comments"] == {"ABC-1": "Discount on invoice lines"}
-    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": ""})
-    group = web.day_view(DATE, web.build(DATE))["groups"][0]
+    web.comment(DATE, views.build(DATE), {"task": "ABC-1", "comment": ""})
+    group = views.day_view(DATE, views.build(DATE))["groups"][0]
     assert (group["comment"], group["default"]) == ("worked on ABC-1", True)
     with pytest.raises(web.Stale):
-        web.comment(DATE, web.build(DATE), {"task": "XYZ-9", "comment": "elsewhere"})
+        web.comment(DATE, views.build(DATE), {"task": "XYZ-9", "comment": "elsewhere"})
     with pytest.raises(web.Invalid):
-        web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": None})
+        web.comment(DATE, views.build(DATE), {"task": "ABC-1", "comment": None})
 
 
 def test_a_card_shows_its_prs_and_prompts_to_write_the_comment_from(built, monkeypatch):
     monkeypatch.setattr(web.model, "pr_info", lambda repo, number: {"title": "Discount rounding"})
     events = day_events() + [prompt("09:01", "ABC-1", text="<ide_selection>x</ide_selection>\nfix the discount rounding"),
                              prompt("09:10", "ABC-1", text="open https://github.com/acme/shop/pull/12 for ABC-1")]
-    b = web.build(DATE)
-    assert web.card_view(b["day"], events, "ABC-1") == {
+    b = views.build(DATE)
+    assert views.card_view(b["day"], events, "ABC-1") == {
         "prs": [{"ref": "acme/shop#12", "title": "Discount rounding"}],
         "prompts": ["fix the discount rounding", "open https://github.com/acme/shop/pull/12 for ABC-1"]}
 
 
 def test_an_entry_shows_what_it_is_made_of(built):
-    b = web.build(DATE)
-    entry = web.entry_view(b["day"], b["events"], 3)
+    b = views.build(DATE)
+    entry = views.entry_view(b["day"], b["events"], 3)
     assert (entry["task"], entry["minutes"]) == ("DEF-2", 20)
     assert entry["pieces"] == [{"stream": "me focus", "label": "", "seconds": 1200}] and entry["glances"] == []
 
 
 def answer(hhmm, task, scope=None):
     """answers the question starting at hhmm, as the page does: on the day it just read"""
-    b = web.build(DATE)
-    q = next(q for q in web.day_view(DATE, b)["questions"] if q["start"] == at(hhmm).isoformat())
+    b = views.build(DATE)
+    q = next(q for q in views.day_view(DATE, b)["questions"] if q["start"] == at(hhmm).isoformat())
     return web.answer(DATE, b, {"question": q["id"], "start": q["start"], "task": task, "scope": scope})
 
 
 def test_a_card_goes_to_the_window_everywhere_that_day_and_is_saved(built):
     assert answer("10:00", "def-2") == 2  # the same spreadsheet at 11:30 takes it too
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [(e["task"], e["start"][11:16]) for e in view["entries"] if e["lane"] == "you"] == [
         ("DEF-2", "10:00"), ("DEF-2", "10:30"), ("DEF-2", "11:30")]
     assert [q["kind"] for q in view["questions"]] == ["nothing active", "nothing active"]
@@ -206,18 +206,18 @@ def test_a_break_and_a_rule(built):
     answer("10:00", "TOOL-1", scope=0)
     saved = store.load_day(DATE)
     assert saved["breaks"] == [[at("09:30").isoformat(), at("10:00").isoformat()]]
-    assert [q["span"] for q in web.day_view(DATE, web.build(DATE))["questions"]] == ["10:50-11:30 · 0h40"]
+    assert [q["span"] for q in views.day_view(DATE, views.build(DATE))["questions"]] == ["10:50-11:30 · 0h40"]
     assert [(r["regex"], r["card"]) for r in written_rules()] == [(r"^Q4\ planning\.ods$", "TOOL-1")]
 
 
 def test_a_dropped_window_leaves_the_day_everywhere_that_day(built):
     assert answer("11:30", "-") == 2
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [e["task"] for e in view["entries"]] == ["ABC-1", "DEF-2"]
 
 
 def test_an_answer_to_a_day_the_page_read_before_it_changed_is_refused(built):
-    b = web.build(DATE)
+    b = views.build(DATE)
     with pytest.raises(web.Stale):
         web.answer(DATE, b, {"question": 1, "start": at("08:00").isoformat(), "task": "ABC-1"})
     with pytest.raises(web.Invalid, match="a card like ABC-1"):
@@ -228,21 +228,21 @@ def test_an_answer_to_a_day_the_page_read_before_it_changed_is_refused(built):
 
 def answer_many(hhmms, task, **extra):
     """answers the questions starting at these times with one card, as the page does"""
-    b = web.build(DATE)
-    wanted = [{"question": q["id"], "start": q["start"]} for q in web.day_view(DATE, b)["questions"]
+    b = views.build(DATE)
+    wanted = [{"question": q["id"], "start": q["start"]} for q in views.day_view(DATE, b)["questions"]
               if q["start"][11:16] in hhmms]
     return web.answer_many(DATE, b, {"questions": wanted, "task": task, **extra})
 
 
 def test_several_questions_get_one_card_at_once(built):
     assert answer_many(("09:30", "10:50"), "xyz-9") == 2  # the two stretches with nothing active
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [(e["task"], e["start"][11:16]) for e in view["entries"] if e["lane"] == "you"] == [
         ("XYZ-9", "09:30"), ("?", "10:00"), ("DEF-2", "10:30"), ("XYZ-9", "10:50"), ("?", "11:30")]
     assert [q["kind"] for q in view["questions"]] == ["your windows", "your windows"]
     assert written_rules() == []  # no rule comes of it
     assert answer_many(("10:00", "11:30"), "-") == 2  # dropped together
-    assert web.day_view(DATE, web.build(DATE))["questions"] == []
+    assert views.day_view(DATE, views.build(DATE))["questions"] == []
 
 
 def test_several_questions_can_take_the_comment_of_their_card(built):
@@ -253,15 +253,15 @@ def test_several_questions_can_take_the_comment_of_their_card(built):
 
 
 def test_a_question_answered_alone_can_take_a_comment_too(built):
-    b = web.build(DATE)
-    q = next(q for q in web.day_view(DATE, b)["questions"] if q["start"] == at("10:00").isoformat())
+    b = views.build(DATE)
+    q = next(q for q in views.day_view(DATE, b)["questions"] if q["start"] == at("10:00").isoformat())
     web.answer(DATE, b, {"question": q["id"], "start": q["start"], "task": "DEF-2", "comment": "Planning"})
     assert store.load_day(DATE)["comments"] == {"DEF-2": "Planning"}
     answer("10:50", "-", scope=None)  # dropped: there is no card to comment
 
 
 def test_several_answers_are_refused_when_the_day_changed_or_a_comment_is_too_long(built):
-    b = web.build(DATE)
+    b = views.build(DATE)
     good = {"question": 1, "start": at("10:00").isoformat()}
     with pytest.raises(web.Stale):
         web.answer_many(DATE, b, {"questions": [good, {"question": 3, "start": at("08:00").isoformat()}], "task": "ABC-1"})
@@ -276,12 +276,12 @@ def test_several_answers_are_refused_when_the_day_changed_or_a_comment_is_too_lo
 
 def add(task, start, end, **extra):
     """adds time by hand as the page does, on the day it just read"""
-    return web.add_time(DATE, web.build(DATE), {"task": task, "start": start, "end": end, **extra})
+    return web.add_time(DATE, views.build(DATE), {"task": task, "start": start, "end": end, **extra})
 
 
 def test_time_added_by_hand_goes_to_the_card_and_takes_a_comment(built):
     assert add("xyz-9", "09:30", "10:00", comment="  Talk with\nthe customer ") == 0
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert ("XYZ-9", "09:30", "10:00") in [(e["task"], e["start"][11:16], e["end"][11:16]) for e in view["entries"]]
     assert store.load_day(DATE)["comments"]["XYZ-9"] == "Talk with the customer"
     assert [q["span"] for q in view["questions"]][0] == "10:00-10:20 · 0h20"  # the stretch it covered is no more to answer
@@ -289,7 +289,7 @@ def test_time_added_by_hand_goes_to_the_card_and_takes_a_comment(built):
 
 def test_time_added_can_replace_the_lines_of_yours_it_stands_for(built):
     assert add("DEF-2", "10:00", "10:25", replace=True) == 1  # the spreadsheet of 10:00-10:20
-    view = web.day_view(DATE, web.build(DATE))
+    view = views.day_view(DATE, views.build(DATE))
     assert [(e["task"], e["start"][11:16]) for e in view["entries"] if e["lane"] == "you"] == [
         ("DEF-2", "10:00"), ("DEF-2", "10:30"), ("?", "11:30")]  # 11:30's is out of it: it stays to answer
     assert [q["kind"] for q in view["questions"]] == ["nothing active", "nothing active", "your windows"]
@@ -302,29 +302,29 @@ def test_time_added_is_refused_when_it_is_not_a_card_or_a_time(built):
                          ({"end": "08:00"}, "an end after the start"),
                          ({"comment": "x" * 2001}, "2000 characters")]:
         with pytest.raises(web.Invalid, match=match):
-            web.add_time(DATE, web.build(DATE), {"task": "ABC-1", "start": "09:00", "end": "09:30", **extra})
+            web.add_time(DATE, views.build(DATE), {"task": "ABC-1", "start": "09:00", "end": "09:30", **extra})
     assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None  # nothing was saved
 
 
 def entries_now():
-    return [(e["n"], e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"]]
+    return [(e["n"], e["task"], e["start"][11:16]) for e in views.day_view(DATE, views.build(DATE))["entries"]]
 
 
 def edit(task, *numbers, scope=None):
     """sets entries as the page does: on the day it just read"""
-    b = web.build(DATE)
+    b = views.build(DATE)
     wanted = [{"n": n, "start": b["day"]["entries"][n - 1].start.isoformat()} for n in numbers]
     return web.set_entries(DATE, b, {"entries": wanted, "task": task, "scope": scope})
 
 
 def test_an_entry_with_a_card_takes_another_one_or_is_dropped(built):
-    assert web.entry_view(web.build(DATE)["day"], day_events(), 2)["scopes"] == ['the libreoffice window "Q4 planning.ods"']
+    assert views.entry_view(views.build(DATE)["day"], day_events(), 2)["scopes"] == ['the libreoffice window "Q4 planning.ods"']
     edit("XYZ-9", 3)  # DEF-2 at 10:30
     assert (3, "XYZ-9", "10:30") in entries_now()
     edit("-", 1)  # the agent's ABC-1
     assert [task for _n, task, _start in entries_now()] == ["?", "XYZ-9", "?"]
     with pytest.raises(web.Stale):
-        web.set_entries(DATE, web.build(DATE), {"entries": [{"n": 1, "start": at("08:00").isoformat()}], "task": "A-1"})
+        web.set_entries(DATE, views.build(DATE), {"entries": [{"n": 1, "start": at("08:00").isoformat()}], "task": "A-1"})
 
 
 def test_a_card_given_to_an_entry_can_become_a_rule(built):
@@ -338,13 +338,13 @@ def test_what_was_answered_is_listed_and_can_be_taken_back(built):
     answer("09:30", "-")
     answer("10:50", "XYZ-9")
     edit("-", 1)
-    b = web.build(DATE)
-    answers = web.day_view(DATE, b)["answers"]
+    b = views.build(DATE)
+    answers = views.day_view(DATE, b)["answers"]
     assert [(a["kind"], a["start"][11:16], a.get("task")) for a in answers] == [
         ("dropped", "09:00", "ABC-1"), ("break", "09:30", None), ("added", "10:50", "XYZ-9")]
     for a in answers[:2]:
-        web.undo(DATE, web.build(DATE), a)
-    view = web.day_view(DATE, web.build(DATE))
+        web.undo(DATE, views.build(DATE), a)
+    view = views.day_view(DATE, views.build(DATE))
     assert [a["kind"] for a in view["answers"]] == ["added"]
     assert view["entries"][0]["task"] == "ABC-1"  # back as it was
     assert [q["span"] for q in view["questions"]][:1] == ["09:30-10:00 · 0h30"]  # asked again
@@ -355,9 +355,9 @@ def test_a_handed_over_day_keeps_what_was_sent(built):
     day = store.load_day(DATE)
     day["pushed"] = [{"id": "1", "card": "ABC-1", "started": "", "minutes": 30, "comment": ""}]
     store.save_day(DATE, day, quiet=True)
-    b = web.build(DATE)
+    b = views.build(DATE)
     with pytest.raises(web.Invalid, match="handed over"):
-        web.undo(DATE, b, web.day_view(DATE, b)["answers"][0])
+        web.undo(DATE, b, views.day_view(DATE, b)["answers"][0])
 
 
 @pytest.fixture
@@ -432,14 +432,14 @@ def test_the_server_refuses_what_it_shouldnt_answer(server, path, method, host, 
 
 def test_the_page_can_ask_what_a_slow_read_is_doing(built, monkeypatch):
     reading, done = threading.Event(), threading.Event()
-    real = web.build
+    real = views.build
 
     def slow(date):
         with style.working("asking GitHub"):
             reading.set()
             done.wait(5)
         return real(date)
-    monkeypatch.setattr(web, "build", slow)
+    monkeypatch.setattr(views, "build", slow)
     httpd = web.server(0)
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
@@ -469,7 +469,7 @@ def test_the_page_can_ask_what_a_slow_read_is_doing(built, monkeypatch):
 def test_activitywatch_down_is_said_on_the_page(days, monkeypatch):
     def down(date):
         raise SystemExit("# ActivityWatch doesn't answer at http://localhost:5600: start it first")
-    monkeypatch.setattr(web, "build", down)
+    monkeypatch.setattr(views, "build", down)
     monkeypatch.setattr(web.Handler, "built", {})
     httpd = web.server(0)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
@@ -496,7 +496,7 @@ def attributed(days, monkeypatch):
                                                                     mine("10:30", "DEF-2", minutes=20)])
     monkeypatch.setattr(web.Handler, "built", {})
     monkeypatch.setattr(config, "CACHE_DIR", str(days))
-    monkeypatch.setattr(web, "ASKED", set())
+    monkeypatch.setattr(views, "ASKED", set())
     fake = FakeJira({"ABC-1": {"summary": "Discount"}, "DEF-2": {"summary": "Refund"}},
                     [jira_worklog("77", "ABC-1", "14:00", 15)])
     monkeypatch.setattr(jira_rest, "available", lambda: True)
@@ -505,21 +505,21 @@ def attributed(days, monkeypatch):
 
 
 def test_the_plan_is_the_pushs_and_sending_it_records_what_jira_took(attributed):
-    plan = web.plan_view(DATE, web.build(DATE))["plan"]
+    plan = views.plan_view(DATE, views.build(DATE))["plan"]
     assert [(p["action"], p["card"], p["start"][11:16], p["minutes"]) for p in plan] == [
         ("add", "ABC-1", "09:00", 30), ("add", "DEF-2", "10:30", 20), ("foreign", "ABC-1", "14:00", 15)]
-    assert web.push_day(DATE, web.build(DATE), {"plan": plan}) == 2
+    assert web.push_day(DATE, views.build(DATE), {"plan": plan}) == 2
     assert [c[:2] for c in attributed.calls if c[0] == "POST" and "worklog" in c[1]] == [
         ("POST", "/issue/ABC-1/worklog"), ("POST", "/issue/DEF-2/worklog")]
     assert [(p["card"], p["minutes"]) for p in store.load_day(DATE)["pushed"]] == [("ABC-1", 30), ("DEF-2", 20)]
-    assert web.day_view(DATE, web.build(DATE))["pushed"]
+    assert views.day_view(DATE, views.build(DATE))["pushed"]
 
 
 def test_a_plan_that_changed_since_it_was_shown_isnt_sent(attributed):
-    plan = web.plan_view(DATE, web.build(DATE))["plan"]
-    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})
+    plan = views.plan_view(DATE, views.build(DATE))["plan"]
+    web.comment(DATE, views.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})
     with pytest.raises(web.Stale, match="look at it again"):
-        web.push_day(DATE, web.build(DATE), {"plan": plan})
+        web.push_day(DATE, views.build(DATE), {"plan": plan})
     assert not [c for c in attributed.calls if c[0] == "POST" and "worklog" in c[1]]
 
 
@@ -531,35 +531,35 @@ def test_jira_failing_midway_keeps_what_it_took(attributed, monkeypatch):
             raise SystemExit("# Jira answered 400 to POST /issue/DEF-2/worklog: closed")
         return real(method, path, body, params)
     monkeypatch.setattr(attributed, "call", call)
-    plan = web.plan_view(DATE, web.build(DATE))["plan"]
+    plan = views.plan_view(DATE, views.build(DATE))["plan"]
     with pytest.raises(SystemExit, match="closed. 1 of 2 sent"):
-        web.push_day(DATE, web.build(DATE), {"plan": plan})
+        web.push_day(DATE, views.build(DATE), {"plan": plan})
     assert [p["card"] for p in store.load_day(DATE)["pushed"]] == ["ABC-1"]
-    assert [p["action"] for p in web.plan_view(DATE, web.build(DATE))["plan"]][:2] == ["add", "add"]  # DEF-2 still to send
+    assert [p["action"] for p in views.plan_view(DATE, views.build(DATE))["plan"]][:2] == ["add", "add"]  # DEF-2 still to send
 
 
 def test_a_day_with_entries_without_a_card_cant_be_sent(built, monkeypatch):
-    assert web.plan_view(DATE, web.build(DATE)) == {"blocked": "2 unattributed entries: set their card first"}
+    assert views.plan_view(DATE, views.build(DATE)) == {"blocked": "2 unattributed entries: set their card first"}
     monkeypatch.setattr(jira_rest, "available", lambda: True)
     with pytest.raises(web.Invalid, match="unattributed"):
-        web.push_day(DATE, web.build(DATE), {"plan": []})
+        web.push_day(DATE, views.build(DATE), {"plan": []})
 
 
 def test_without_jira_the_plan_is_for_tempo_and_the_day_can_be_marked_entered(attributed, monkeypatch):
     monkeypatch.setattr(jira_rest, "available", lambda: False)
-    view = web.plan_view(DATE, web.build(DATE))
+    view = views.plan_view(DATE, views.build(DATE))
     assert [(p["action"], p["card"], p["minutes"]) for p in view["plan"]] == [("enter", "ABC-1", 30), ("enter", "DEF-2", 20)]
     assert view["entered"] is False
-    assert web.entered(DATE, web.build(DATE), {"plan": view["plan"]}) == 2
-    assert web.day_view(DATE, web.build(DATE))["pushed"]  # handed over
+    assert web.entered(DATE, views.build(DATE), {"plan": view["plan"]}) == 2
+    assert views.day_view(DATE, views.build(DATE))["pushed"]  # handed over
 
 
 def test_worklogs_changed_since_shown_arent_marked_entered(attributed, monkeypatch):
     monkeypatch.setattr(jira_rest, "available", lambda: False)
-    shown = web.plan_view(DATE, web.build(DATE))["plan"]
-    web.comment(DATE, web.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})  # another tab
+    shown = views.plan_view(DATE, views.build(DATE))["plan"]
+    web.comment(DATE, views.build(DATE), {"task": "ABC-1", "comment": "Discount on invoice lines"})  # another tab
     with pytest.raises(web.Stale, match="look at it again"):
-        web.entered(DATE, web.build(DATE), {"plan": shown})
+        web.entered(DATE, views.build(DATE), {"plan": shown})
 
 
 def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, monkeypatch, server):
@@ -570,7 +570,7 @@ def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, 
         day = {"entries": [model.Entry("ABC-1", at("09:00"), at("10:30"), "auto", ("me focus",))]}
         return [("2026-10-19", day, None), ("2026-10-16", day, [(at("17:00"), at("17:20"))])]
     monkeypatch.setattr(web.sync, "pending_days", pending)
-    monkeypatch.setattr(web, "PENDING", {})
+    monkeypatch.setattr(views, "PENDING", {})
     days = json.loads(call(server, "/api/pending")[2])["days"]
     assert days == [{"date": "2026-10-19", "label": "Mon 19.10", "logged": 90, "late": None},
                     {"date": "2026-10-16", "label": "Fri 16.10", "logged": 90, "late": 20}]
@@ -588,13 +588,13 @@ def test_the_days_not_pushed_are_listed_and_checked_again_after_a_change(built, 
 
 def cut(numbers, start, end, task, comment=""):
     """splits entries as the page does: on the day it just read"""
-    b = web.build(DATE)
+    b = views.build(DATE)
     wanted = [{"n": n, "start": b["day"]["entries"][n - 1].start.isoformat()} for n in ([numbers] if isinstance(numbers, int) else numbers)]
     return web.split_entry(DATE, b, {"entries": wanted, "start": start, "end": end, "task": task, "comment": comment})
 
 
 def spans_now():
-    return [(e["task"], e["start"][11:16], e["end"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"]]
+    return [(e["task"], e["start"][11:16], e["end"][11:16]) for e in views.day_view(DATE, views.build(DATE))["entries"]]
 
 
 def test_a_part_of_an_entry_takes_another_card_and_stays_so_when_the_day_is_built_again(built):
@@ -610,24 +610,24 @@ def test_a_part_of_an_entry_takes_another_card_and_stays_so_when_the_day_is_buil
 
 
 def day_minutes(task):
-    return sum(e["minutes"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == task)
+    return sum(e["minutes"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["task"] == task)
 
 
 def test_a_part_goes_back_to_the_questions_or_is_dropped(built):
     cut(3, "10:35", "10:40", "?")
     assert ("?", "10:35", "10:40") in spans_now()
-    assert any(q["span"].startswith("10:35-10:40") for q in web.day_view(DATE, web.build(DATE))["questions"])
+    assert any(q["span"].startswith("10:35-10:40") for q in views.day_view(DATE, views.build(DATE))["questions"])
     cut(1, "09:10", "09:20", "-")  # the agent's ABC-1
     assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:10"), ("ABC-1", "09:20", "09:30")]
-    dropped = [a for a in web.day_view(DATE, web.build(DATE))["answers"] if a["kind"] == "dropped"]
+    dropped = [a for a in views.day_view(DATE, views.build(DATE))["answers"] if a["kind"] == "dropped"]
     assert [(a["start"][11:16], a["end"][11:16]) for a in dropped] == [("09:10", "09:20")]
-    web.undo(DATE, web.build(DATE), dropped[0])  # taken back: the entry comes back whole
+    web.undo(DATE, views.build(DATE), dropped[0])  # taken back: the entry comes back whole
     assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:30")]
 
 
 def test_a_part_of_an_entry_you_added_is_cut_from_it(built):
-    web.add_time(DATE, web.build(DATE), {"task": "MAN-1", "start": "14:00", "end": "15:00"})
-    n = [e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == "MAN-1"][0]
+    web.add_time(DATE, views.build(DATE), {"task": "MAN-1", "start": "14:00", "end": "15:00"})
+    n = [e["n"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["task"] == "MAN-1"][0]
     cut(n, "14:20", "14:40", "XYZ-9")
     assert [s for s in spans_now() if s[1] >= "14:00"] == [
         ("MAN-1", "14:00", "14:20"), ("XYZ-9", "14:20", "14:40"), ("MAN-1", "14:40", "15:00")]
@@ -640,16 +640,16 @@ def test_the_part_gets_the_comment_given_with_it(built):
 
 
 def test_a_part_keeps_its_card_with_a_comment_of_its_own_in_the_cards_worklog(built):
-    web.comment(DATE, web.build(DATE), {"task": "DEF-2", "comment": "Daily"})
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2", "comment": "Daily"})
     cut(3, "10:40", "10:50", "DEF-2", comment="1:1 w/ TL")
     assert [s for s in spans_now() if s[0].startswith("DEF-2")] == [("DEF-2", "10:30", "10:40"), ("DEF-2: 1:1 w/ TL", "10:40", "10:50")]
     web.Handler.built.clear()  # replayed when the day is built again
-    day = web.build(DATE)["day"]
+    day = views.build(DATE)["day"]
     assert [(w.card, w.comment) for w in sync.day_worklogs(day, day["entries"], model.card_regex()) if w.card == "DEF-2"] == [
         ("DEF-2", "Daily; 1:1 w/ TL")]
-    n = [e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["task"] == "DEF-2: 1:1 w/ TL"][0]
+    n = [e["n"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["task"] == "DEF-2: 1:1 w/ TL"][0]
     cut(n, "10:40", "10:50", "DEF-2", comment="1:1 with TL")  # its comment changed: the card's own stays
-    day = web.build(DATE)["day"]
+    day = views.build(DATE)["day"]
     assert [(w.card, w.comment) for w in sync.day_worklogs(day, day["entries"], model.card_regex()) if w.card == "DEF-2"] == [
         ("DEF-2", "Daily; 1:1 with TL")]
 
@@ -662,7 +662,7 @@ def test_a_time_over_several_entries_is_cut_from_each_of_them(built):
     web.Handler.built.clear()  # replayed when the day is built again
     assert [s for s in spans_now() if s[0] == "XYZ-9"] == [("XYZ-9", "10:10", "10:20"), ("XYZ-9", "10:30", "10:40")]
     # an entry the time doesn't reach is left alone, and an entry already on the card too
-    numbers = {(e["task"], e["start"][11:16]): e["n"] for e in web.day_view(DATE, web.build(DATE))["entries"]}
+    numbers = {(e["task"], e["start"][11:16]): e["n"] for e in views.day_view(DATE, views.build(DATE))["entries"]}
     agent, left, taken = numbers["ABC-1", "09:00"], numbers["?", "10:00"], numbers["XYZ-9", "10:10"]
     assert cut([agent, left, taken], "10:00", "10:15", "XYZ-9") == 1  # only the first minutes of the spreadsheet
     assert ("XYZ-9", "10:00", "10:20") in spans_now()
@@ -677,7 +677,7 @@ def test_a_time_over_several_entries_is_cut_from_each_of_them(built):
     ({"entries": []}, "no entry"), ({"comment": "x" * 2001}, "2000 characters")])
 def test_a_split_that_makes_no_sense_changes_nothing(built, extra, error):
     with pytest.raises(web.Invalid, match=error):
-        b = web.build(DATE)
+        b = views.build(DATE)
         web.split_entry(DATE, b, {"entries": [{"n": 3, "start": b["day"]["entries"][2].start.isoformat()}],
                                   "start": "10:35", "end": "10:40", "task": "XYZ-9", **extra})
     assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None
@@ -686,7 +686,7 @@ def test_a_split_that_makes_no_sense_changes_nothing(built, extra, error):
 def test_a_split_on_a_day_that_changed_is_refused(built):
     for entries in ([{"n": 3, "start": at("08:00").isoformat()}], [{"n": 99, "start": at("10:30").isoformat()}], [{"n": "3"}]):
         with pytest.raises(web.Stale):
-            web.split_entry(DATE, web.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
+            web.split_entry(DATE, views.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
 
 
 def merge_events():
@@ -700,19 +700,19 @@ def merged(days, monkeypatch):
     monkeypatch.setattr(sources, "day_events", lambda date, cards: merge_events())
     monkeypatch.setattr(web.Handler, "built", {})
     monkeypatch.setattr(config, "CACHE_DIR", str(days))
-    monkeypatch.setattr(web, "ASKED", set())
+    monkeypatch.setattr(views, "ASKED", set())
 
 
 def stretches():
     """(start, end, time) of the stretches of yours to answer: not those with nothing active"""
     return [(q["start"][11:16], q["end"][11:16], q["span"].split(" · ")[1])
-            for q in web.day_view(DATE, web.build(DATE))["questions"] if not q["gap"]]
+            for q in views.day_view(DATE, views.build(DATE))["questions"] if not q["gap"]]
 
 
 def asking(*starts):
     """the `questions` of a request for the stretches that start at these times, on the day just read"""
-    b = web.build(DATE)
-    questions = {q["start"][11:16]: q for q in web.day_view(DATE, b)["questions"]}
+    b = views.build(DATE)
+    questions = {q["start"][11:16]: q for q in views.day_view(DATE, b)["questions"]}
     return b, [{"question": questions[s]["id"], "start": questions[s]["start"]} for s in starts]
 
 
@@ -728,10 +728,10 @@ def test_stretches_to_answer_merge_into_one_that_is_answered_once(merged):
     assert stretches() == [("10:00", "13:15", "0h35"), ("10:50", "11:00", "0h10")]
     web.Handler.built.clear()  # ActivityWatch read again: the merge is replayed
     assert stretches() == [("10:00", "13:15", "0h35"), ("10:50", "11:00", "0h10")]
-    assert [a["kind"] for a in web.day_view(DATE, web.build(DATE))["answers"] if a["kind"] != "break"] == []  # not an answer
+    assert [a["kind"] for a in views.day_view(DATE, views.build(DATE))["answers"] if a["kind"] != "break"] == []  # not an answer
     b, ask = asking("10:00")
     web.answer(DATE, b, {**ask[0], "task": "XYZ-9"})
-    mine = lambda: [(e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"]
+    mine = lambda: [(e["task"], e["start"][11:16]) for e in views.day_view(DATE, views.build(DATE))["entries"] if e["lane"] == "you"]
     assert mine() == [("XYZ-9", "10:00"), ("?", "10:50"), ("XYZ-9", "13:00")]
     web.Handler.built.clear()
     assert mine() == [("XYZ-9", "10:00"), ("?", "10:50"), ("XYZ-9", "13:00")]
@@ -770,8 +770,8 @@ def test_a_merge_refuses_what_makes_no_sense(merged):
 
 
 def test_a_stretch_with_nothing_active_cannot_be_merged(built):
-    b = web.build(DATE)
-    questions = web.day_view(DATE, b)["questions"]
+    b = views.build(DATE)
+    questions = views.day_view(DATE, b)["questions"]
     gap = next(q for q in questions if q["gap"])
     window_q = next(q for q in questions if not q["gap"])
     with pytest.raises(web.Invalid, match="only your own stretches"):
@@ -781,7 +781,7 @@ def test_a_stretch_with_nothing_active_cannot_be_merged(built):
 
 def row_entries(task):
     """the `entries` of a request for the entries of a card, on the day just read"""
-    b = web.build(DATE)
+    b = views.build(DATE)
     return b, [{"n": n, "start": e.start.isoformat()} for n, e in enumerate(b["day"]["entries"], 1) if e.task == task]
 
 
@@ -793,11 +793,11 @@ def test_stretches_are_added_to_the_card_of_a_row_picked_with_them(merged):
     b, ask = asking("10:00", "13:00")
     _b, rows = row_entries("DEF-2")
     assert web.merge_stretches(DATE, b, {"questions": ask, "entries": rows}) == 2
-    assert [(e["task"], e["start"][11:16]) for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"] == [
+    assert [(e["task"], e["start"][11:16]) for e in views.day_view(DATE, views.build(DATE))["entries"] if e["lane"] == "you"] == [
         ("DEF-2", "10:00"), ("DEF-2", "10:50"), ("DEF-2", "13:00")]
     assert stretches() == []
     web.Handler.built.clear()  # the answers hold when the day is built again
-    assert [e["task"] for e in web.day_view(DATE, web.build(DATE))["entries"] if e["lane"] == "you"] == ["DEF-2"] * 3
+    assert [e["task"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["lane"] == "you"] == ["DEF-2"] * 3
 
 
 def test_one_stretch_is_enough_to_add_to_a_row(merged):
