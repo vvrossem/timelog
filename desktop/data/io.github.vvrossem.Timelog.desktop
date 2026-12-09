@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=timelog
+GenericName=Time tracking
+Comment=Review the day and send worklogs to Jira
+Exec=@EXEC@
+Icon=io.github.vvrossem.Timelog
+Terminal=false
+Categories=Office;ProjectManagement;
+StartupWMClass=io.github.vvrossem.Timelog
+StartupNotify=true
+Keywords=timelog;worklog;jira;time;

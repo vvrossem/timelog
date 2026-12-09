@@ -23,6 +23,28 @@ function el(tag, attrs = {}, text) {
   return node;
 }
 
+// a time field as plain text, HH:MM: WebKitGTK (the desktop app) draws <input type="time"> as a box that can't be edited, and
+// a text field behaves the same in every browser. "9:30", "930" and "9h30" are read as 09:30 when you leave it
+function normalTime(text) {
+  const m = String(text).trim().match(/^(\d{1,2})(?:[:h.]?(\d{2}))?$/);
+  if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return "";
+  return String(+m[1]).padStart(2, "0") + ":" + (m[2] || "00");
+}
+
+function timeValue(input) {
+  return normalTime(input.value);
+}
+
+function timeInput(label) {
+  const input = el("input", { type: "text", class: "time-text", inputmode: "numeric", maxlength: "5", placeholder: "HH:MM",
+                              "aria-label": label, autocomplete: "off", spellcheck: "false" });
+  input.addEventListener("blur", () => {
+    const t = normalTime(input.value);
+    if (t && t !== input.value) { input.value = t; input.dispatchEvent(new Event("input")); }
+  });
+  return input;
+}
+
 function hhmm(iso) {
   const d = new Date(iso);
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
