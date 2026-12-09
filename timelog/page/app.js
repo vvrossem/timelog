@@ -1695,8 +1695,8 @@ function withForm(node) {
 // time merged by mistake into entries: from when to when, within the entries you tick, takes another card
 function splitForm(entries, reopen = reopenEntry) {
   const wrap = el("details", { class: "split" });
-  wrap.append(el("summary", {}, "Give part of this time another card"));
-  wrap.append(el("p", { class: "dim" }, "Tick the entries, say from when to when: within them, that time takes the card you pick and the rest of each keeps its card."));
+  wrap.append(el("summary", {}, "Give part of this time another card or comment"));
+  wrap.append(el("p", { class: "dim" }, "Tick the entries, say from when to when: within them, that time takes the card you pick and the rest of each keeps its card. With the card it has already and a comment, that time keeps its card with that comment, added to the card's worklog."));
   const name = (e) => (e.task === "?" || e.task.startsWith("? ") ? "no card" : e.task);
   const ticks = entries.map((e) => {
     const box = el("input", { type: "checkbox", "aria-label": `Entry ${hhmm(e.start)}-${hhmm(e.end)} ${name(e)}` });
