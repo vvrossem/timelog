@@ -28,8 +28,8 @@ function splitForm(entries, reopen = reopenEntry) {
     list.append(li);
   }
   if (entries.length > 1) wrap.append(list);
-  const start = el("input", { type: "time", "aria-label": "From", required: "true" });
-  const end = el("input", { type: "time", "aria-label": "To", required: "true" });
+  const start = timeInput("From");
+  const end = timeInput("To");
   const fields = el("div", { class: "time-fields" });
   const label = (text, input) => { const l = el("label"); l.append(document.createTextNode(text), input); return l; };
   fields.append(label("From", start), label("to", end));
@@ -46,9 +46,9 @@ function splitForm(entries, reopen = reopenEntry) {
     held.textContent = "";
     const picked = chosen();
     if (!picked.length) { held.textContent = "Tick at least one entry."; return; }
-    if (!start.value || !end.value) return;
-    if (end.value <= start.value) { held.textContent = "An end after the start."; return; }
-    const a = Date.parse(view.date + "T" + start.value), z = Date.parse(view.date + "T" + end.value);
+    if (!timeValue(start) || !timeValue(end)) return;
+    if (timeValue(end) <= timeValue(start)) { held.textContent = "An end after the start."; return; }
+    const a = Date.parse(view.date + "T" + timeValue(start)), z = Date.parse(view.date + "T" + timeValue(end));
     let part = 0, all = 0;
     for (const e of picked) {
       all += e.minutes;
@@ -63,16 +63,16 @@ function splitForm(entries, reopen = reopenEntry) {
   const send = async (task, comment) => {
     const picked = chosen();
     if (!picked.length) return "Tick at least one entry.";
-    if (!start.value || !end.value) return "Say from when to when.";
-    if (end.value <= start.value) return "An end after the start.";
-    const done = await post("/api/split", { entries: picked.map((e) => ({ n: e.n, start: e.start })), start: start.value, end: end.value, task, comment });
+    if (!timeValue(start) || !timeValue(end)) return "Say from when to when.";
+    if (timeValue(end) <= timeValue(start)) return "An end after the start.";
+    const done = await post("/api/split", { entries: picked.map((e) => ({ n: e.n, start: e.start })), start: timeValue(start), end: timeValue(end), task, comment });
     if (done.error) return done.error;
     if (done.stale) return null;
     const what = task === "-" ? "dropped" : task === "?" ? "asked about again" : task.toUpperCase();
-    saved = { text: `${start.value}-${end.value}: ${what}`, locate: () => answeredAt(view.date + "T" + start.value, view.date + "T" + end.value, ["dropped"]) };
+    saved = { text: `${timeValue(start)}-${timeValue(end)}: ${what}`, locate: () => answeredAt(view.date + "T" + timeValue(start), view.date + "T" + timeValue(end), ["dropped"]) };
     if (!(await load(view.date, true))) return null;
     status("Saved: " + saved.text);
-    const part = { lane: picked[0].lane, start: new Date(view.date + "T" + start.value).toISOString(), end: new Date(view.date + "T" + end.value).toISOString() };
+    const part = { lane: picked[0].lane, start: new Date(view.date + "T" + timeValue(start)).toISOString(), end: new Date(view.date + "T" + timeValue(end)).toISOString() };
     if (task === "-" || task === "?" || !reopen(part, task.toUpperCase())) showNothing();
     return null;
   };

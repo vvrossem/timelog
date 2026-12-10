@@ -325,6 +325,11 @@ edit them under `rules` in the config:
 The regex is matched against the window title, or `title|url` for a tab. `"card": "-"` drops the
 time. [DESIGN.md](DESIGN.md#rules) has the other fields.
 
+## Desktop app
+
+`timelog serve` can run in a window of its own, with its own icon, a number of stretches to answer on it, GNOME
+notifications and a start at login: see [desktop/](desktop/README.md).
+
 ## Limitations
 
 - One Claude session per card, or move a session with `TL:ABC-1` in a prompt (`TL: ABC-1` too): it

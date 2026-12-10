@@ -279,3 +279,5 @@ body.settings-mode #settings-label { display: inline; }
 body.settings-mode #day-label, body.settings-mode #pushed, body.settings-mode #todo-badge, body.settings-mode #push-open,
 body.settings-mode #prev, body.settings-mode #date, body.settings-mode #next, body.settings-mode #today, body.settings-mode #reload { display: none; }
 #settings-open[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
+.time-text { width: 5.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.time-fields input[type=text] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
