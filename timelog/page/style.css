@@ -138,13 +138,13 @@ header button.primary { margin-left: 4px; }
 .group-head .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .group-head .time { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-head .time .dim { font-weight: 400; margin-left: 6px; }
-.group .comment { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 2px 8px 4px; border-radius: 6px;
+:is(.group, .panel-comment, .worklog-comment) .comment { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 2px 8px 4px; border-radius: 6px;
   overflow-wrap: anywhere; cursor: text; }
-.group .comment:hover { background: var(--hover); }
-.group .comment.default { color: var(--muted); font-style: italic; }
-.group .comment:focus-visible { outline: 2px solid var(--agent); }
-.group .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
-.group .comment-edit { padding: 2px 8px 6px; }
+:is(.group, .panel-comment, .worklog-comment) .comment:hover { background: var(--hover); }
+:is(.group, .panel-comment, .worklog-comment) .comment.default { color: var(--muted); font-style: italic; }
+:is(.group, .panel-comment, .worklog-comment) .comment:focus-visible { outline: 2px solid var(--agent); }
+:is(.group, .panel-comment, .worklog-comment) .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
+:is(.group, .panel-comment, .worklog-comment) .comment-edit { padding: 2px 8px 6px; }
 .comment-edit textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; resize: vertical; }
 .comment-edit .actions { margin-top: 6px; }

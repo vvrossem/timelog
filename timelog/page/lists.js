@@ -201,7 +201,12 @@ function drawWorklogs() {
     const card = el("td");
     card.append(taskChip(w.card, "work"));
     const tr = el("tr");
-    tr.append(card, el("td", { class: "time" }, hhmm(w.start)), el("td", { class: "time" }, fmt(w.minutes)), el("td", {}, w.comment));
+    // a card's worklog joins the comments of its tasks: each is changed where it shows
+    const tasks = view.groups.filter((g) => g.task === w.card || g.task.startsWith(w.card + ": "));
+    const comment = el("td", { class: "worklog-comment" });
+    if (tasks.length) comment.append(...tasks.map((g) => commentLine(g)));
+    else comment.textContent = w.comment;
+    tr.append(card, el("td", { class: "time" }, hhmm(w.start)), el("td", { class: "time" }, fmt(w.minutes)), comment);
     return tr;
   }));
   $("totals").replaceChildren(...view.totals.flatMap((t) => [

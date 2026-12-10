@@ -177,6 +177,8 @@ async function showRow(id) {
     details.append(list);
     body.append(details);
   }
+  const g = groupOf(r.task);
+  if (g) body.append(commentBlock(g, () => showRow(id)));
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, "Change its card"));
   wrap.append(editForm(entries, got.scopes, r.task, reopenRow, "Drop it").form);
@@ -184,22 +186,29 @@ async function showRow(id) {
   if (entries.some((e) => e.minutes > 1)) body.append(withForm(splitForm(entries, reopenRow)));
 }
 
-// a card's comment on its block: click it to change it there
-function commentLine(g) {
+// a card's comment where it shows: click it to change it there. `after` shows what to see once saved
+function commentLine(g, after) {
   const line = el("button", { class: "comment" + (g.default ? " default" : "") + (g.comment ? "" : " none"), type: "button",
                               title: g.default ? "Suggested: click to write your own" : "Click to change it" },
                   g.comment || "add a comment");
   line.addEventListener("click", () => {
-    const editor = commentEditor(g, () => editor.replaceWith(commentLine(g)));
+    const editor = commentEditor(g, () => editor.replaceWith(commentLine(g, after)), after);
     line.replaceWith(editor);
     editor.querySelector("textarea").focus();
   });
   return line;
 }
 
+// the comment of the card an entry or row has, in its panel
+function commentBlock(g, after) {
+  const box = el("div", { class: "form panel-comment" });
+  box.append(el("h3", { class: "sub" }, "Worklog comment"), commentLine(g, after));
+  return box;
+}
+
 // the comment Jira gets for a card, one line: Enter saves, Escape gives up (`cancel`, when there's
 // somewhere to go back to); saved empty, the suggestion comes back
-function commentEditor(g, cancel) {
+function commentEditor(g, cancel, after = () => showGroup(g.task)) {
   const box = el("div", { class: "comment-edit" });
   const input = el("textarea", { rows: 2, "aria-label": `Comment of ${g.task}`, placeholder: "what you did, as Jira gets it",
                                  spellcheck: "true" });
@@ -224,7 +233,7 @@ function commentEditor(g, cancel) {
     saved = { text: `${g.task}: ${text.trim() ? "comment saved" : "the suggested comment back"}`, locate: null };
     if (!(await load(view.date, true))) return;
     status("Saved: " + saved.text);
-    showGroup(g.task);
+    after();
   };
   save.addEventListener("click", () => send(input.value, save));
   actions.append(save);
