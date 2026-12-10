@@ -218,6 +218,58 @@ def test_a_call_is_a_tab_playing_sound_that_an_always_active_rule_matches(aw):
         ("? Meet - Weekly sync", "10:01", "10:27")]
 
 
+def test_a_call_goes_on_while_its_tab_is_behind_another_window(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    # the tab is in front for two minutes, then you present another window: the watcher of the call
+    # tabs goes on, with no audible flag, its events being those
+    aw["web.tab.current"] = [aw_event("10:00", 2, url=meet, title="Meet - Weekly sync", audible=True),
+                             aw_event("10:02", 30, url="https://wiki.example.com/p", title="Notes", audible=False)]
+    aw["web.tab.call"] = [aw_event("10:00", 38, url=meet, title="Meet - Weekly sync"),
+                          aw_event("10:45", 10, url="https://www.youtube.com/watch?v=x", title="talk")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("A"), "me", [])
+    assert [(e.keys, f"{e.when:%H:%M}", f"{e.until:%H:%M}") for e in out if e.kind == "call"] == [
+        (("Meet - Weekly sync",), "10:00", "10:38")]  # a tab no rule calls a call is none
+    entries, _breaks, _notes = timeline.build(out, [], at("18:00"))
+    assert [(e.task, f"{e.start:%H:%M}", f"{e.end:%H:%M}") for e in entries if "Meet" in e.task] == [
+        ("? Meet - Weekly sync", "10:00", "10:38")]
+
+
+def test_a_call_tab_open_behind_counts_as_a_call_without_any_sound(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    # you speak and the others listen: no sound reaches the tab, the watcher still sees it open
+    aw["web.tab.call"] = [aw_event("10:00", 25, url=meet, title="Meet - Weekly sync"),
+                          aw_event("10:30", 5, url="https://meet.google.com/meet/zzz-yyyy-xxx", title="Meet - Other")]
+    aw["web.tab.current"] = [aw_event("10:02", 20, url="https://wiki.example.com/p", title="Notes")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("A"), "me", [])
+    assert [(e.keys, f"{e.when:%H:%M}", f"{e.until:%H:%M}") for e in out if e.kind == "call"] == [
+        (("Meet - Weekly sync",), "10:00", "10:25"), (("Meet - Other",), "10:30", "10:35")]
+
+
+def test_a_call_in_front_and_in_the_call_bucket_makes_one_call(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    aw["web.tab.current"] = [aw_event("10:00", 5, url=meet, title="Meet - Weekly sync", audible=True)]
+    aw["web.tab.call"] = [aw_event("10:03", 20, url=meet, title="Meet - Weekly sync")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("A"), "me", [])
+    assert [(f"{e.when:%H:%M}", f"{e.until:%H:%M}") for e in out if e.kind == "call"] == [("10:00", "10:23")]
+
+
+def test_a_call_whose_title_has_a_card_key_counts_for_that_card(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    aw["web.tab.call"] = [aw_event("10:00", 25, url=meet, title="Meet - ABC-12 Weekly, then ABC-13")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("ABC-\\d+"), "me", [])
+    assert [(e.card, e.review, e.guessed) for e in out if e.kind == "call"] == [("ABC-12", False, False)]
+    entries, _breaks, _notes = timeline.build(out, [], at("18:00"))
+    assert [(e.task, f"{e.start:%H:%M}", f"{e.end:%H:%M}") for e in entries if "ABC" in e.task] == [
+        ("ABC-12", "10:00", "10:25")]
+
+
+def test_a_call_without_a_card_key_in_its_title_stays_to_answer(aw):
+    meet = "https://meet.google.com/meet/abc-defg-hij?authuser=0"
+    aw["web.tab.call"] = [aw_event("10:00", 25, url=meet, title="Meet - Weekly sync")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile("ABC-\\d+"), "me", [])
+    assert [e.card for e in out if e.kind == "call"] == [None]
+
+
 def test_editing_takes_the_card_of_the_branch_or_is_named_after_the_repository(aw):
     aw["afkstatus"] = [aw_event("09:00", 30, status="not-afk")]
     aw["currentwindow"] = [aw_event("09:00", 30, app="Code", title="a.py - shop_odoo - Visual Studio Code")]
