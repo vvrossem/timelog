@@ -408,6 +408,18 @@ def test_the_server_gives_the_page_and_the_day_and_takes_answers(server):
     assert [e.task for e in store.load_day(DATE)["entries"]].count("ABC-1") == 3
 
 
+def test_reading_another_day_doesnt_make_the_page_of_an_earlier_day_stale(server):
+    # the app reads today every 2 minutes: time added to an earlier day while it did must still be taken
+    earlier = "2026-10-19"
+    assert call(server, f"/api/day?date={earlier}")[0] == 200
+    assert call(server, f"/api/day?date={DATE}")[0] == 200  # another day read in between
+    status, _kind, body = call(server, "/api/add", "POST", body={
+        "date": earlier, "task": "ABC-9", "start": "14:30", "end": "15:30"})
+    assert (status, json.loads(body)) == (200, {"changed": 0})
+    assert ("ABC-9", "14:30", "15:30") in [(e.task, e.start.strftime("%H:%M"), e.end.strftime("%H:%M"))
+                                           for e in store.load_day(earlier)["entries"]]
+
+
 @pytest.mark.parametrize("path, method, host, headers, status", [
     ("/api/day?date=2026-02-30", "GET", None, None, 400),
     ("/api/day?date=2999-01-01", "GET", None, None, 400),

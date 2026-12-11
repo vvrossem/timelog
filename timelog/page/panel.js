@@ -5,8 +5,8 @@
 function showAddTime() {
   const body = panelStart("Add time", { mode: "add" });
   body.append(el("p", { class: "dim" }, "Time with no activity to record, such as a talk with a customer: it goes to the card you pick, from when to when."));
-  const start = el("input", { type: "time", "aria-label": "From", required: "true" });
-  const end = el("input", { type: "time", "aria-label": "To", required: "true" });
+  const start = timeInput("From");
+  const end = timeInput("To");
   const replace = el("input", { type: "checkbox" });  // off: nothing already there is touched
   const fields = el("div", { class: "time-fields" });
   const label = (text, input) => { const l = el("label"); l.append(document.createTextNode(text), input); return l; };
@@ -19,8 +19,8 @@ function showAddTime() {
   const overlap = el("p", { class: "dim", "aria-live": "polite" });
   const showOverlap = () => {
     overlap.textContent = "";
-    if (!start.value || !end.value || end.value <= start.value) return;
-    const a = new Date(view.date + "T" + start.value).getTime(), b = new Date(view.date + "T" + end.value).getTime();
+    if (!timeValue(start) || !timeValue(end) || timeValue(end) <= timeValue(start)) return;
+    const a = new Date(view.date + "T" + timeValue(start)).getTime(), b = new Date(view.date + "T" + timeValue(end)).getTime();
     const held = new Map();
     for (const e of view.entries) {
       const from = Math.max(a, Date.parse(e.start)), to = Math.min(b, Date.parse(e.end));
@@ -41,12 +41,12 @@ function showAddTime() {
   const { form, input } = answerForm({
     give: "Add this time", withComment: true, before: [fields, overlap, same],
     send: async (task, _scope, comment) => {
-      if (!start.value || !end.value) return "Say from when to when.";
-      const done = await post("/api/add", { task, start: start.value, end: end.value, comment, replace: replace.checked });
+      if (!timeValue(start) || !timeValue(end)) return "Say from when to when.";
+      const done = await post("/api/add", { task, start: timeValue(start), end: timeValue(end), comment, replace: replace.checked });
       if (done.error) return done.error;
       if (done.stale) return null;
       const n = done.body.changed;
-      saved = { text: `${start.value}-${end.value}: ${task.toUpperCase()} added${n ? ", replacing " + n + " line" + (n > 1 ? "s" : "") : ""}`, locate: () => null };
+      saved = { text: `${timeValue(start)}-${timeValue(end)}: ${task.toUpperCase()} added${n ? ", replacing " + n + " line" + (n > 1 ? "s" : "") : ""}`, locate: () => null };
       if (!(await load(view.date, true))) return null;
       status("Saved: " + saved.text);
       showNothing();
