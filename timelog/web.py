@@ -39,6 +39,7 @@ class Unavailable(Exception):
 
 
 CHANGED = "the day changed since the page read it: refresh"
+DAYS_KEPT = 4  # days built kept at once: reading today (the app does, every 2 minutes) mustn't make the page of an earlier day stale
 
 
 def picked_question(asked, item):
@@ -454,7 +455,7 @@ DAY_VIEWS = {  # view(date, the day built, query), under busy()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    built = {}  # the last day built, by date: entry N and question I are the ones the page shows
+    built = {}  # the last days built, by date: entry N and question I are the ones the page shows
     lock = threading.Lock()  # one build or change at a time; /api/progress answers meanwhile
     started = None  # when the build or change running now started
     worker = None  # the thread running it, whose step /api/progress tells
@@ -491,7 +492,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def day(self, date):
         if date not in self.built:
-            self.built.clear()
+            while len(self.built) >= DAYS_KEPT:  # the oldest read goes
+                del self.built[next(iter(self.built))]
             self.built[date] = views.build(date)
         return self.built[date]
 
@@ -517,7 +519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 date = date_of(query)
                 with self.busy():
                     if url.path == "/api/day":
-                        self.built.clear()  # read ActivityWatch again
+                        self.built.pop(date, None)  # read ActivityWatch again, for that day only
                     return self.send(200, DAY_VIEWS[url.path](date, self.day(date), query))
             return self.send(404, {"error": f"no {url.path}"})
         except Invalid as e:
