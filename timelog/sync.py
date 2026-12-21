@@ -63,18 +63,42 @@ def worklogs_time(day, tasks=None):
     return dt.timedelta(minutes=sum(w.minutes for w in day_worklogs(day, entries, model.card_regex())))
 
 
+def push_cut(day):
+    """when the day was last pushed to Jira, or None: time worked on an already-pushed card after it
+    is a worklog of its own, so it can be sent, dropped or moved without touching what Jira already has"""
+    if not day.get("pushed") or not day.get("saved"):
+        return None
+    return dt.datetime.fromisoformat(day["saved"])
+
+
+def card_lines(day, card, es, cut):
+    """the worklog line(s) of a card's entries: one as before, or two when some were worked after the
+    day's push: the part already there keeps its start, the rest becomes a separate worklog"""
+    def line_of(group):
+        comments = (daily.comment_of(day, e.task) or (e.task.split(": ", 1)[1] if ": " in e.task else "")
+                    for e in group)
+        return push.Line(card, group[0].start, int(daily.wall_clock(group).total_seconds()) // 60,
+                         join_comments(comments))
+    pushed_card = cut is not None and any(p["card"] == card for p in day.get("pushed", []))
+    if pushed_card:
+        after = [e for e in es if e.start >= cut]
+        before = [e for e in es if e.start < cut]
+        if after and before:
+            return [line_of(before), line_of(after)]
+    return [line_of(es)]
+
+
 def day_worklogs(day, entries, cards):
     """one worklog per card: from its first entry, the time anything worked on it (its parallel
-    lanes count once), its tasks' comments, rounded"""
+    lanes count once), its tasks' comments, rounded. Time worked on a card after its pushed worklog
+    ended becomes a worklog of its own, kept apart from what Jira already has"""
     per_card = defaultdict(list)
     for e in sorted(entries, key=lambda e: e.start):
         per_card[jira.card_of_task(e.task, cards)].append(e)
+    cut = push_cut(day)
     lines = []
     for card, es in per_card.items():
-        comments = (daily.comment_of(day, e.task) or (e.task.split(": ", 1)[1] if ": " in e.task else "")
-                    for e in es)
-        lines.append(push.Line(card, es[0].start, int(daily.wall_clock(es).total_seconds()) // 60,
-                               join_comments(comments)))
+        lines += card_lines(day, card, es, cut)
     return push.round_lines(lines, config.ROUND, config.ROUND_MODE)
 
 

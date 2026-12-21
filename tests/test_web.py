@@ -17,6 +17,14 @@ def window(hhmm, minutes, title):
                        until=at(hhmm) + dt.timedelta(minutes=minutes), keys=(title,), app="libreoffice")
 
 
+def set_saved(date, when):
+    """rewrite the day file's push timestamp, which save_day stamps with now"""
+    path = store.day_path(date)
+    data = json.load(open(path))
+    data["saved"] = when
+    json.dump(data, open(path, "w"), indent=1)
+
+
 def day_events():
     """an agent on ABC-1, a spreadsheet twice without a card, DEF-2, away, and two stretches with
     nothing active"""
@@ -898,3 +906,44 @@ def test_day_view_has_no_late_work_when_nothing_was_added(days, monkeypatch):
     monkeypatch.setattr(web.Handler, "built", {})
     view = views.day_view(DATE, views.build(DATE))
     assert view["late"] == []
+
+
+def test_work_after_the_push_is_a_worklog_of_its_own(days, monkeypatch):
+    """time on an already-pushed card after the push is its own worklog, keeping the sent one intact"""
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(views, "ASKED", set())
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    first = [mine("09:00", "ABC-1", minutes=30)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(first))
+    day = views.build(DATE)["day"]
+    day["pushed"] = [pushed("1", "ABC-1", "09:00", 30)]
+    store.save_day(DATE, day, quiet=True)
+    set_saved(DATE, at("12:00").isoformat())  # the day was pushed at noon
+    # more work on the same card after the push
+    later = first + [mine("17:00", "ABC-1", minutes=20)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(later))
+    monkeypatch.setattr(web.Handler, "built", {})
+    rebuilt = views.build(DATE)["day"]
+    lines = sync.day_worklogs(rebuilt, rebuilt["entries"], model.card_regex())
+    starts = [(w.started.strftime("%H:%M"), w.minutes) for w in lines if w.card == "ABC-1"]
+    assert starts == [("09:00", 30), ("17:00", 20)]  # the sent 30 min stays, the 20 min is its own worklog
+
+
+def test_work_before_the_push_is_not_split_out(days, monkeypatch):
+    """a card worked only before the push stays a single worklog, whatever its spread over the day"""
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(views, "ASKED", set())
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    events = [mine("09:00", "ABC-1", minutes=30), mine("15:00", "ABC-1", minutes=20)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(events))
+    day = views.build(DATE)["day"]
+    day["pushed"] = [pushed("1", "ABC-1", "09:00", 50)]
+    store.save_day(DATE, day, quiet=True)
+    set_saved(DATE, at("16:00").isoformat())  # pushed after all of it: nothing is after the push
+    monkeypatch.setattr(web.Handler, "built", {})
+    rebuilt = views.build(DATE)["day"]
+    lines = sync.day_worklogs(rebuilt, rebuilt["entries"], model.card_regex())
+    starts = [(w.started.strftime("%H:%M"), w.minutes) for w in lines if w.card == "ABC-1"]
+    assert starts == [("09:00", 50)]  # all before the push: one worklog
