@@ -9,7 +9,7 @@ import threading
 import pytest
 
 from timelog import config, jira, jira_rest, model, sources, store, style, sync, views, web
-from helpers import DATE, FakeJira, at, ev, jira_worklog, mine, prompt, written_rules
+from helpers import DATE, FakeJira, at, ev, jira_worklog, mine, prompt, pushed, written_rules
 
 
 def window(hhmm, minutes, title):
@@ -861,3 +861,40 @@ def test_a_rule_is_tried_on_the_day_before_it_is_saved(server, conf):
     assert got["samples"][0]["text"] == "Q4 planning.ods"
     assert call(server, f"/api/rule-test?date={DATE}&regex=%28")[0] == 400
     assert call(server, "/api/settings/rule", "POST", host="evil.example", body={})[0] == 403
+
+
+def test_day_view_marks_the_work_after_the_push(days, monkeypatch):
+    """a day saved as pushed, then worked more: day_view exposes the late stretch so the page can mark it"""
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(views, "ASKED", set())
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    # the day as it was sent: one card from 09:00 to 09:30
+    first = [mine("09:00", "ABC-1", minutes=30)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(first))
+    day = views.build(DATE)["day"]
+    day["pushed"] = [pushed("1", "ABC-1", "09:00", 30)]
+    store.save_day(DATE, day, quiet=True)
+    # then more work after the push: a 20-minute stretch on another card
+    later = first + [mine("17:00", "DEF-2", minutes=20)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(later))
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert view["pushed"] is True
+    assert view["late"] == [{"start": at("17:00").isoformat(), "end": at("17:20").isoformat()}]
+
+
+def test_day_view_has_no_late_work_when_nothing_was_added(days, monkeypatch):
+    """a day saved as pushed with no work since: day_view's late is empty"""
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(views, "ASKED", set())
+    monkeypatch.setattr(jira_rest, "available", lambda: False)
+    events = [mine("09:00", "ABC-1", minutes=30)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: list(events))
+    day = views.build(DATE)["day"]
+    day["pushed"] = [pushed("1", "ABC-1", "09:00", 30)]
+    store.save_day(DATE, day, quiet=True)
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert view["late"] == []

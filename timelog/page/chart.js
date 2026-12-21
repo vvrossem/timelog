@@ -89,6 +89,13 @@ function drawChart() {
     const y = top + i * (rowH + rowGap);
     svg.append(el("svg:text", { x: 0, y: y + rowH / 2 + 4, class: "lane-label" }, lane));
     if (lane === "you") {
+      for (const l of (view.late || []).filter(inRange)) {
+        const r = el("svg:rect", { x: x(l.start), y: y - 1, width: Math.max(x(l.end) - x(l.start), 2),
+                                   height: rowH + 2, rx: 3, class: "latemark" + (faded("late") ? " faded" : ""),
+                                   "pointer-events": "none" });
+        r.append(el("svg:title", {}, `after the push ${hhmm(l.start)}-${hhmm(l.end)}`));
+        svg.append(r);
+      }
       for (const a of view.away.filter(inRange)) {
         const r = el("svg:rect", { x: x(a.start), y: y + rowH / 2 - 3, width: Math.max(x(a.end) - x(a.start), 1),
                                    height: 6, rx: 2, style: "fill: var(--away)", class: faded("away") ? "faded" : "" });

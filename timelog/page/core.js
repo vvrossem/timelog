@@ -141,6 +141,7 @@ function render() {
   $("next").disabled = view.date >= view.today;
   $("date").max = view.today;
   drawPending();
+  drawLateControls();
   if (view.jira) status("Jira wasn't asked about the day's cards: " + view.jira, true);
   drawChart();
   drawAsked();

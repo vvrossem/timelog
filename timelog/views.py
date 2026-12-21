@@ -17,6 +17,7 @@ from . import jira_rest
 from . import model
 from . import sources
 from . import strip
+from . import store
 from . import style
 from . import sync
 from . import timeline
@@ -36,8 +37,10 @@ def build(date):
         named = answering.named_rows(day, gaps, events)
         rows, labels = answering.labelled(day, named)
         asked = answering.questions_of(date, day, rows, labels, events)
+    saved = store.load_day(date)
+    late = daily.late_work(day["entries"], saved["entries"]) if saved and daily.handed_over(day) else []
     return {"day": day, "events": events, "gaps": gaps, "notes": notes, "asked": asked, "named": named,
-            "jira": jira_note}
+            "jira": jira_note, "late": late}
 
 
 ASKED = set()  # (date, cards) Jira was asked about: a card it doesn't know isn't asked about at each read
@@ -200,6 +203,7 @@ def day_view(date, built):
         "answers": answers_of(day),
         "cards": offered_cards(date, day),
         "jira": built["jira"],
+        "late": [span(a, b) for a, b in built.get("late", [])],
     }
 
 
