@@ -186,6 +186,7 @@ the lines to type into Tempo.
 | `timing.join_gap` | 30 | your entries of a card this close (min) make one row of the review |
 | `timing.break_gap` | 20 | this long (min) with nothing active is a break |
 | `start_date` | | `YYYY-MM-DD`: no day before it is offered |
+| `catch_up_weekends` | `false` | `true`: Saturdays and Sundays are offered by the catch-up too (opening and sending one is never blocked) |
 | `date_order` | your locale's | `dmy`, `mdy` or `ymd`: how `14/11/26` reads |
 | `summary_width` | whole | the length of the Jira summaries shown in the questions |
 | `activitywatch_url` | `http://localhost:5600` | |

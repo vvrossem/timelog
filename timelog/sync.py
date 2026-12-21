@@ -205,7 +205,7 @@ CATCH_UP_DAYS = 14
 
 def pending_days(today):
     """(date, day, late) of the days before today, up to CATCH_UP_DAYS and from start_date, that weren't
-    handed over: never pushed nor entered in Tempo, or with daily.LATE_WORK at a stretch that the day
+    handed over (Saturdays and Sundays only with catch_up_weekends): never pushed nor entered in Tempo, or with daily.LATE_WORK at a stretch that the day
     handed over doesn't have. A day handed over isn't reviewed again for the rest: rebuilt by a
     later timelog, it could move worklogs you sent. `late`: for a day handed over, the stretches
     worked that it doesn't have, the only ones its review asks about; None otherwise"""
@@ -214,6 +214,8 @@ def pending_days(today):
     for back in range(CATCH_UP_DAYS, 0, -1):
         if config.START_DATE and today - dt.timedelta(days=back) < config.START_DATE:
             continue
+        if not config.CATCH_UP_WEEKENDS and (today - dt.timedelta(days=back)).weekday() >= 5:
+            continue  # nobody sends the weekend by default; a day worked then can still be opened and sent
         date = (today - dt.timedelta(days=back)).isoformat()
         saved = store.load_day(date)
         handed = saved and (saved["pushed"] or saved.get("entered"))

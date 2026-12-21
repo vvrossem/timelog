@@ -27,6 +27,7 @@ DEFAULTS = {
     "rules": [],  # tried before the defaults of rules.py: see DESIGN.md
     "disabled_default_rules": [],  # the regex of a default rule of rules.py to leave out
     "start_date": None,  # YYYY-MM-DD: the catch-up offers no day before it, e.g. the day you started
+    "catch_up_weekends": False,  # true: Saturdays and Sundays are offered by the catch-up too; sending them is never blocked
     "date_order": None,  # dmy, mdy or ymd: how 14/11/26 reads; your locale's (LC_TIME) when not set
     "summary_width": None,  # the cards' Jira summaries offered in the review's questions: whole, or cut to this
     # your windows and tabs while an agent turn runs, on top of the agents' time: "other_cards"
@@ -155,6 +156,7 @@ RETIRED_CARDS, TRACKER = set(), {}
 def apply(user, error=None):
     """the settings of the user's config (the defaults where it says nothing) as the module's values"""
     global SETTINGS, PROBLEMS, ERROR, ACTIVITYWATCH_URL, TOOLING, SUMMARY_WIDTH, START_DATE, DATE_ORDER, DURING_AGENTS
+    global CATCH_UP_WEEKENDS
     global SETTLE, BREAK_GAP, MERGE_GAP, JOIN_GAP, ROUND, ROUND_MODE, TOOLING_CARD, FALLBACK_CARD, TRACKER_HOST, JIRA_KEY
     SETTINGS = merged(user)
     PROBLEMS = problems(user)
@@ -167,6 +169,7 @@ def apply(user, error=None):
     DISABLED_DEFAULT_RULES[:] = SETTINGS["disabled_default_rules"]
     SUMMARY_WIDTH = SETTINGS["summary_width"] if valid_width(SETTINGS["summary_width"]) else None
     START_DATE = iso_date(SETTINGS["start_date"])
+    CATCH_UP_WEEKENDS = SETTINGS["catch_up_weekends"] is True
     DATE_ORDER = SETTINGS["date_order"] if SETTINGS["date_order"] in ("dmy", "mdy", "ymd") else locale_order()
     DURING_AGENTS = (SETTINGS["your_time_during_agent_turns"]
                      if SETTINGS["your_time_during_agent_turns"] in DURING_AGENTS_CHOICES else "other_cards")
