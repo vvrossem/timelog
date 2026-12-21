@@ -186,11 +186,21 @@ def test_the_catch_up_starts_at_start_date(days, monkeypatch):
     built = []
     monkeypatch.setattr(sources, "day_events", lambda date, cards: built.append(date) or [on(date, "09:00", "ABC-1")])
     monkeypatch.setattr(config, "START_DATE", dt.date(2026, 10, 16))
+    monkeypatch.setattr(config, "CATCH_UP_WEEKENDS", True)
     assert [date for date, _day, _late in sync.pending_days(dt.date.fromisoformat(DATE))] == [
         "2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]
     assert min(built) == "2026-10-16"  # the days before aren't even built
     assert config.problems({"start_date": "16.10.2026"}) == ["start_date: 16.10.2026 is not a date like 2026-11-16"]
     assert config.problems({"start_date": "2026-10-16"}) == []
+
+
+def test_the_catch_up_leaves_the_weekend_out_unless_asked(days, monkeypatch):
+    dates = ["2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]  # Fri, Sat, Sun, Mon: all worked
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [on(date, "09:00", "ABC-1")] if date in dates else [])
+    today = dt.date(2026, 10, 20)
+    assert [d for d, _day, _late in sync.pending_days(today)] == ["2026-10-16", "2026-10-19"]
+    monkeypatch.setattr(config, "CATCH_UP_WEEKENDS", True)
+    assert [d for d, _day, _late in sync.pending_days(today)] == dates
 
 
 def test_the_review_asks_jira_about_the_day_it_just_built(days, monkeypatch, capsys):
