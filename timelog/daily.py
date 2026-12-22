@@ -161,9 +161,9 @@ def asked_to_review(events, card):
 
 
 def what_was_done(task, entries, events):
-    """for a card that only says which kind of work it is (tooling, admin): the titles of its agent
-    sessions, then the comments of the rules its pieces matched however short. Not your windows'
-    titles: they say where you were, not what you did"""
+    """what was done on a card: the titles of its agent sessions, then the comments of the rules its
+    pieces matched however short. Not your windows' titles: they say where you were, not what you
+    did"""
     sessions, yours = defaultdict(list), defaultdict(list)
     for entry in (e for e in entries if e.task == task):
         for (stream, label), spans in entry_spans(entry, entries, events)[0].items():
@@ -181,10 +181,11 @@ def what_was_done(task, entries, events):
 
 
 def default_comment(task, events, date, cards, reviews=None, entries=(), earlier=None):
-    """what a worklog says when nobody wrote its comment: the card's Jira summary and its PRs, or
-    the PRs reviewed: those you reviewed on GitHub that day, whatever the session's prompts named;
-    a card an agent was asked to review without a PR reviewed on GitHub: "Review: " and its summary.
-    `earlier`: {card: the comment you wrote last time}, used over the summary"""
+    """what a worklog says when nobody wrote its comment: what was done on the card (its agent
+    sessions' titles) and its PRs, or the PRs reviewed: those you reviewed on GitHub that day,
+    whatever the session's prompts named; a card an agent was asked to review without a PR reviewed
+    on GitHub: "Review: " and what was done. Not the card's Jira title: Jira shows the worklog on the
+    card already. `earlier`: {card: the comment you wrote last time}, used over what was done"""
     if model.is_unattributed(task):
         return None
     prs = [ref.split("/", 1)[1] for ref in card_refs(events, task, cards)[0]]
@@ -192,14 +193,13 @@ def default_comment(task, events, date, cards, reviews=None, entries=(), earlier
     if task.endswith(": PR review") or mine:
         prs = mine + [p for p in prs if p not in mine] if task.endswith(": PR review") else mine
         return f"PR review of {', '.join(prs)}" if prs else "PR review"
-    known = (jira.load(date) or {"known": {}})["known"].get(jira.card_of_task(task, cards), {})
-    summary = known.get("summary", "")
+    done = what_was_done(task, entries, events)
     if asked_to_review(events, jira.card_of_task(task, cards)):
-        return f"Review: {summary}" if summary else "Review"
+        return f"Review: {done}" if done else "Review"
     last = (earlier or {}).get(jira.card_of_task(task, cards))
     if jira.card_of_task(task, cards) in {config.TRACKER.get("tooling_card"), config.TRACKER.get("admin_card")}:
-        return what_was_done(task, entries, events) or last or None  # its summary never changes
-    head = last or summary
+        return done or last or None  # what was done that day, over a comment about another day's
+    head = last or done or ""
     named = set(re.findall(r"[\w.-]+#\d+", head))
     return ", ".join(p for p in (head, *(p for p in prs if p not in named)) if p) or None
 

@@ -125,7 +125,7 @@ def test_reading_the_day_asks_jira_about_its_cards_once(built, monkeypatch):
     monkeypatch.setattr(jira_rest, "Client", lambda: fake)
     view = views.day_view(DATE, views.build(DATE))
     assert [g["summary"] for g in view["groups"]] == ["Discount on invoice lines", ""]  # DEF-2: Jira doesn't know it
-    assert view["groups"][0]["comment"] == "Discount on invoice lines"  # suggested once Jira answered
+    assert view["groups"][0]["comment"] == ""  # not suggested: Jira shows the worklog on the card
     assert view["jira"] is None
     asked = len(fake.calls)
     views.build(DATE)

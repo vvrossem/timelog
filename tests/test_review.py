@@ -209,7 +209,7 @@ def test_the_review_asks_jira_about_the_day_it_just_built(days, monkeypatch, cap
     capsys.readouterr()
     reviewing.review_day(ns())
     assert asked == [["ABC-1", "TOOL-1"]]
-    assert "\nABC-1 = Invoices\n" in seen[0]  # its comment, there to check
+    assert "\nABC-1 =\n" in seen[0]  # its comment, there to write: not its Jira title
     assert "written to" not in capsys.readouterr().out
 
 

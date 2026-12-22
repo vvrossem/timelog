@@ -121,10 +121,12 @@ def test_show_leaves_out_what_an_entry_of_another_card_counts(days, monkeypatch,
     assert "B page" in capsys.readouterr().out
 
 
-def test_a_task_without_comment_gets_its_summary_and_prs_until_you_write_one(days, monkeypatch, capsys):
+def test_a_task_without_comment_gets_its_sessions_titles_and_prs_until_you_write_one(days, monkeypatch, capsys):
     monkeypatch.setattr(config, "CACHE_DIR", str(days))
     monkeypatch.setattr(model, "pr_info", lambda repo, n: {"title": "t"})
-    events = [prompt("09:00", "ABC-1", text="fix https://github.com/acme/shop/pull/5"), ev("09:00", "ABC-1"),
+    titled = ("Invoice export to the bank",)  # the session's title
+    events = [prompt("09:00", "ABC-1", text="fix https://github.com/acme/shop/pull/5")._replace(keys=titled),
+              ev("09:00", "ABC-1")._replace(keys=titled),
               prompt("10:00", "ABC-2", "claude s2", text="review https://github.com/acme/erp/pull/9")._replace(review=True),
               ev("10:00", "ABC-2", "claude s2", review=True)]
     monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
@@ -132,7 +134,8 @@ def test_a_task_without_comment_gets_its_summary_and_prs_until_you_write_one(day
     cli.cmd_day(ns())
     day = store.load_day(DATE)
     assert day["comments"] == {}
-    assert day["defaults"] == {"ABC-1": "Invoice export, shop#5", "ABC-2: PR review": "PR review of erp#9"}
+    # not the card's Jira title: Jira shows the worklog on the card
+    assert day["defaults"] == {"ABC-1": "Invoice export to the bank, shop#5", "ABC-2: PR review": "PR review of erp#9"}
     cli.cmd_set(ns(comment=["ABC-1=export to the bank"]))
     events.append(prompt("11:00", "ABC-2", "claude s2", text="also https://github.com/acme/erp/pull/10")._replace(review=True))
     cli.cmd_day(ns())  # the defaults follow the day, yours stay
@@ -163,8 +166,7 @@ def test_a_card_you_reviewed_a_pr_of_on_github_says_so(days, monkeypatch, capsys
     cli.cmd_day(ns())
     # 9336 names no card: it goes to the card of the agent working when the review was posted; lib#5
     # to none, your window's card says where you were
-    assert store.load_day(DATE)["defaults"] == {"ABC-1": "PR review of erp#287", "ABC-2": "PR review of argocd#9336",
-                                                "ABC-3": "Stock export"}
+    assert store.load_day(DATE)["defaults"] == {"ABC-1": "PR review of erp#287", "ABC-2": "PR review of argocd#9336"}
 
 
 def test_a_review_naming_no_card_goes_to_the_agent_that_was_asked_about_its_pr(days, monkeypatch):
@@ -179,7 +181,7 @@ def test_a_review_naming_no_card_goes_to_the_agent_that_was_asked_about_its_pr(d
     jira.save(DATE, {"known": {"ABC-1": {"summary": "Hide attributes"}, "ABC-2": {"summary": "WMS key"}},
                      "candidates": {}})
     cli.cmd_day(ns())
-    assert store.load_day(DATE)["defaults"] == {"ABC-1": "Hide attributes", "ABC-2": "PR review of lib#5"}
+    assert store.load_day(DATE)["defaults"] == {"ABC-2": "PR review of lib#5"}
 
 
 def test_the_tooling_card_says_what_was_done_not_its_title(days, monkeypatch):
@@ -234,7 +236,7 @@ def test_a_card_an_agent_was_asked_to_review_says_so_without_a_pr(days, monkeypa
     jira.save(DATE, {"known": {"ABC-1": {"summary": "Payment reminder"}, "ABC-2": {"summary": "Export"}},
                      "candidates": {}})
     cli.cmd_day(ns())
-    assert store.load_day(DATE)["defaults"] == {"ABC-1": "Review: Payment reminder", "ABC-2": "Export"}
+    assert store.load_day(DATE)["defaults"] == {"ABC-1": "Review"}
 
 
 def test_summary_rebuilds_the_day_up_to_now(days, monkeypatch, capsys):

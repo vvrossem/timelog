@@ -149,9 +149,9 @@ Its comment is the first that applies:
 |---|---|
 | you wrote one | yours |
 | you posted a review on GitHub that day, or the task is a PR review | `PR review of shop_odoo#412` |
-| an agent was asked to review the card, no PR found | `Review: ` and the Jira summary |
+| an agent was asked to review the card, no PR found | `Review: ` and its agent sessions' titles |
 | the tooling or admin card | its agent sessions' titles and the rules' `comment`, else your last comment, else none: a window's title says where you were, not what you did |
-| any other card | your last comment for it (30 days back), else its Jira summary, with its PRs |
+| any other card | your last comment for it (30 days back), else its agent sessions' titles and the rules' `comment`, with its PRs. Not its Jira title: Jira shows the worklog on the card |
 
 A card split into tasks (a part given its own comment) gets their comments joined. In
 `timelog serve`, *What Jira gets* shows that joined text as one comment: what you write there is
