@@ -333,9 +333,11 @@ def counted_elsewhere(event, own, others):
                for start, end, streams in others.get(event.card, ()))
 
 
-def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=()):
+def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=(), worklog_comments=None):
     """applies corrections to the day: entry N (from 1) renamed or dropped, a task renamed, comments
-    set ("" removes one), manual entries added, gaps (start, end) said to be breaks"""
+    set ("" removes one), manual entries added, gaps (start, end) said to be breaks; `worklog_comments`,
+    a card's own comment ("" removes it). A task's comment set takes its card's own away: the last
+    one written is what Jira gets"""
     tasks, new = tasks or {}, []
     overrides = list(day.get("overrides", []))
     for i, e in enumerate(day["entries"], 1):
@@ -348,12 +350,20 @@ def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=())
     day_renames = {old: tasks.get(new_, new_) for old, new_ in day.get("renames", {}).items()}
     day_renames.update({old: new_ for old, new_ in tasks.items() if old not in day_renames.values()})
     day_comments = {tasks.get(t, t): c for t, c in day["comments"].items()}
+    own = dict(day.get("worklog_comments", {}))
+    cards = model.card_regex()
     for task, text in (comments or {}).items():
+        own.pop(jira.card_of_task(task, cards), None)
         if text:
             day_comments[task] = text
         else:
             day_comments.pop(task, None)
-    day.update(entries=timeline.normalize(new + list(added)), comments=day_comments, renames=day_renames,
+    for card, text in (worklog_comments or {}).items():
+        if text:
+            own[card] = text
+        else:
+            own.pop(card, None)
+    day.update(entries=timeline.normalize(new + list(added)), comments=day_comments, worklog_comments=own, renames=day_renames,
                overrides=overrides, breaks=day.get("breaks", []) + [[s.isoformat(), e.isoformat()] for s, e in breaks])
 
 

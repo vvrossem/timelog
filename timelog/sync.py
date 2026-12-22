@@ -65,17 +65,21 @@ def worklogs_time(day, tasks=None):
 
 def day_worklogs(day, entries, cards):
     """one worklog per card: from its first entry, the time anything worked on it (its parallel
-    lanes count once), its tasks' comments, rounded"""
+    lanes count once), the card's own comment or else its tasks', rounded"""
     per_card = defaultdict(list)
     for e in sorted(entries, key=lambda e: e.start):
         per_card[jira.card_of_task(e.task, cards)].append(e)
-    lines = []
+    lines, own = [], day.get("worklog_comments", {})
     for card, es in per_card.items():
-        comments = (daily.comment_of(day, e.task) or (e.task.split(": ", 1)[1] if ": " in e.task else "")
-                    for e in es)
         lines.append(push.Line(card, es[0].start, int(daily.wall_clock(es).total_seconds()) // 60,
-                               join_comments(comments)))
+                               own.get(card) or join_comments(task_comment(day, e.task) for e in es)))
     return push.round_lines(lines, config.ROUND, config.ROUND_MODE)
+
+
+def task_comment(day, task):
+    """the comment a task gives its worklog: yours, else the default one, else what follows its card
+    (`ABC-1: PR review`)"""
+    return daily.comment_of(day, task) or (task.split(": ", 1)[1] if ": " in task else "")
 
 
 def join_comments(comments):

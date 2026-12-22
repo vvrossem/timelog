@@ -201,11 +201,12 @@ function drawWorklogs() {
     const card = el("td");
     card.append(taskChip(w.card, "work"));
     const tr = el("tr");
-    // a card's worklog joins the comments of its tasks: each is changed where it shows
-    const tasks = view.groups.filter((g) => g.task === w.card || g.task.startsWith(w.card + ": "));
+    // the comment Jira gets: a card of one task, that task's; of several, or with a comment of its own
+    // still, the card's own, which stands for what its tasks' comments join into
+    const tasks = view.groups.filter((g) => w.tasks.includes(g.task));
     const comment = el("td", { class: "worklog-comment" });
-    if (tasks.length) comment.append(...tasks.map((g) => commentLine(g)));
-    else comment.textContent = w.comment;
+    if (tasks.length === 1 && !w.own) comment.append(commentLine(tasks[0]));
+    else comment.append(commentLine({ task: w.card, card: w.card, comment: w.comment, default: !w.own, tasks: tasks.length }));
     tr.append(card, el("td", { class: "time" }, hhmm(w.start)), el("td", { class: "time" }, fmt(w.minutes)), comment);
     return tr;
   }));

@@ -153,6 +153,10 @@ Its comment is the first that applies:
 | the tooling or admin card | its agent sessions' titles and the rules' `comment`, else your last comment, else none: a window's title says where you were, not what you did |
 | any other card | your last comment for it (30 days back), else its Jira summary, with its PRs |
 
+A card split into tasks (a part given its own comment) gets their comments joined. In
+`timelog serve`, *What Jira gets* shows that joined text as one comment: what you write there is
+the card's own and replaces the join, until you change one of its tasks' comments again.
+
 A comment you didn't write is rebuilt with the day, so it follows the day's PRs until you write
 one. The review shows each card's comment with when its time was and its largest windows, so you
 can tell what it was before you keep or write one.

@@ -656,6 +656,35 @@ def test_a_part_keeps_its_card_with_a_comment_of_its_own_in_the_cards_worklog(bu
         ("DEF-2", "Daily; 1:1 with TL")]
 
 
+def test_a_card_of_several_tasks_takes_a_comment_of_its_own_until_a_task_says_another(built):
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2", "comment": "Daily"})
+    cut(3, "10:40", "10:50", "DEF-2", comment="1:1 w/ TL")
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": "  Daily and  1:1 "})
+    web.Handler.built.clear()  # kept when the day is built again
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["comment"], w["own"]) for w in view["worklogs"] if w["card"] == "DEF-2"] == [("Daily and 1:1", True)]
+    assert [g["replaced"] for g in view["groups"] if g["task"].startswith("DEF-2")] == [True, True]
+    assert [g["replaced"] for g in view["groups"] if g["task"] == "ABC-1"] == [False]
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2: 1:1 w/ TL", "comment": "1:1 with TL"})  # the last written wins
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["comment"], w["own"]) for w in view["worklogs"] if w["card"] == "DEF-2"] == [("Daily; 1:1 with TL", False)]
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": "both"})
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": ""})  # its tasks' comments back
+    assert store.load_day(DATE)["worklog_comments"] == {}
+    with pytest.raises(web.Stale):
+        web.comment(DATE, views.build(DATE), {"card": "XYZ-9", "comment": "not that day"})
+
+
+def test_what_jira_gets_lists_a_cards_tasks_as_its_worklog_gathers_them(built):
+    cut(3, "10:40", "10:50", "DEF-2 fix")  # no colon: still DEF-2's worklog
+    cut(1, "09:00", "09:10", "ABC-1: PR review")
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["card"], w["tasks"]) for w in view["worklogs"]] == [
+        ("ABC-1", ["ABC-1: PR review", "ABC-1"]), ("DEF-2", ["DEF-2", "DEF-2 fix"])]
+    # a task without a comment shows what Jira gets from it
+    assert [g["comment"] for g in view["groups"] if g["task"] == "ABC-1: PR review"] == ["PR review"]
+
+
 def test_a_time_over_several_entries_is_cut_from_each_of_them(built):
     # ABC-1 (agent) 09:00-09:30, the spreadsheet 10:00-10:20 and 11:30-11:45 with no card, DEF-2 10:30-10:50
     assert cut([2, 3], "10:10", "10:40", "XYZ-9") == 2

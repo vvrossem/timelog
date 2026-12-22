@@ -296,14 +296,23 @@ def card_or_open(body):
 
 def comment(date, built, body):
     """the worklog comment of a task, as `set --comment` sets it: one line; empty, the suggested one
-    comes back"""
+    comes back. With `card` instead of `task`, the card's own: its worklog's whatever its tasks say;
+    empty, its tasks' again"""
     day = built["day"]
-    task, text = body.get("task"), body.get("comment")
+    task, card, text = body.get("task"), body.get("card"), body.get("comment")
     if not isinstance(text, str) or len(text) > 2000:
         raise Invalid("a comment of 2000 characters at most")
+    text = " ".join(text.split())
+    if card is not None:
+        cards = model.card_regex()
+        if card not in {jira.card_of_task(e.task, cards) for e in day["entries"] if not model.is_unattributed(e.task)}:
+            raise Stale(CHANGED)
+        daily.correct(day, {}, set(), worklog_comments={card: text})
+        answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+        return 1
     if task not in {e.task for e in day["entries"]}:
         raise Stale(CHANGED)
-    daily.correct(day, {}, set(), comments={task: " ".join(text.split())})
+    daily.correct(day, {}, set(), comments={task: text})
     answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return 1
 

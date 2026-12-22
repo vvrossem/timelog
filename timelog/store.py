@@ -23,7 +23,8 @@ def load_day(date):
               e["source"], tuple(e.get("streams", ())), e.get("agent", 0))
         for e in data["entries"]
     ]
-    return {"entries": entries, "comments": data.get("comments", {}), "defaults": data.get("defaults", {}),
+    return {"entries": entries, "comments": data.get("comments", {}),
+            "worklog_comments": data.get("worklog_comments", {}), "defaults": data.get("defaults", {}),
             "agent_minutes": data.get("agent_minutes", {}),
             "pushed": data.get("pushed", []), "renames": data.get("renames", {}),
             "overrides": data.get("overrides", []), "breaks": data.get("breaks", []), "entered": data.get("entered"), "saved": data.get("saved")}
@@ -41,6 +42,7 @@ def save_day(date, day, quiet=False):
             for e in day["entries"]
         ],
         "comments": day["comments"],
+        "worklog_comments": day.get("worklog_comments", {}),  # a card's own comment: its worklog's, whatever its tasks'
         "defaults": day.get("defaults", {}),  # comments suggested for the tasks without one, recomputed
         "pushed": day.get("pushed", []),
         "renames": day.get("renames", {}),

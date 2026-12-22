@@ -40,6 +40,8 @@ def print_day(day, breaks=(), notes=(), date=None):
             label = f"{comment} (default)" if default else comment
             print(f"     {style.pad(style.clip(task, width), style.task(style.clip(task, width)), width)}  "
                   f"{style.paint(label, 'dim') if default else label}")
+    for card, comment in sorted(day.get("worklog_comments", {}).items()):  # what Jira gets instead of its tasks'
+        print(f"     {style.pad(style.clip(card, width), style.task(style.clip(card, width)), width)}  {comment} (the card's own)")
     print()
     for note in notes:
         style.note(note, "yellow")

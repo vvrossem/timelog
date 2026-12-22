@@ -7,6 +7,7 @@ import glob
 import io
 import os
 import threading
+from collections import defaultdict
 
 from . import answering
 from . import cli
@@ -137,8 +138,9 @@ def cards_view(date, day, rows):
         lines = sync.day_worklogs(day, [e for e in day["entries"] if e.task == task], model.card_regex())
         out.append({"task": task, "summary": known.get(jira.card_of_task(task, model.card_regex()), {}).get("summary", ""),
                     "minutes": sum(r["minutes"] for r in mine), "jira": sum(w.minutes for w in lines),
-                    "comment": daily.comment_of(day, task) or "", "default": task not in day["comments"],
+                    "comment": sync.task_comment(day, task), "default": task not in day["comments"],
                     "suggested": day.get("defaults", {}).get(task, ""),
+                    "replaced": jira.card_of_task(task, model.card_regex()) in day.get("worklog_comments", {}),
                     "rows": [r["id"] for r in mine]})
     return out
 
@@ -170,8 +172,12 @@ def day_view(date, built):
     agents = sorted((lane for lane in first_start if lane != "you"), key=lambda lane: (first_start[lane], lane))
     bounds = strip.bounds([e for _n, e in shown], gaps)
     lines = sync.day_worklogs(day, [e for _n, e in shown if not model.is_unattributed(e.task)], model.card_regex())
-    worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment}
-                for w in lines]
+    own = day.get("worklog_comments", {})
+    tasks = defaultdict(dict)  # a card's tasks, as its worklog gathers them
+    for _n, e in shown:
+        tasks[jira.card_of_task(e.task, model.card_regex())][e.task] = None
+    worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment,
+                 "own": w.card in own, "tasks": list(tasks[w.card])} for w in lines]
     sent = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
     rows = rows_view(day, built["named"], built["asked"])
     return {

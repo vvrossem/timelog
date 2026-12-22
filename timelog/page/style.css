@@ -145,6 +145,7 @@ header button.primary { margin-left: 4px; }
 :is(.group, .panel-comment, .worklog-comment) .comment:focus-visible { outline: 2px solid var(--agent); }
 :is(.group, .panel-comment, .worklog-comment) .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
 :is(.group, .panel-comment, .worklog-comment) .comment-edit { padding: 2px 8px 6px; }
+:is(.group, .panel-comment) .comment.replaced { text-decoration: line-through; color: var(--muted); }
 .comment-edit textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; resize: vertical; }
 .comment-edit .actions { margin-top: 6px; }
