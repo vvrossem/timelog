@@ -88,6 +88,73 @@ def test_your_entries_of_a_card_close_together_are_one_row(days, monkeypatch):
     assert [(g["task"], g["minutes"]) for g in view["groups"]] == [("DEF-2", 20), ("XYZ-9", 15)]
 
 
+def test_a_call_is_a_row_of_its_own_not_joined_to_your_other_entries(days, monkeypatch):
+    def call(hhmm, minutes, title):
+        return ev(hhmm, "DEF-2", "call", kind="call")._replace(until=at(hhmm) + dt.timedelta(minutes=minutes), keys=(title,))
+    # your windows 26 min apart join around the Daily; the Weekly, 17 min after it, is another call
+    events = [mine("10:00", "DEF-2", minutes=5), call("10:08", 20, "Meet - Daily"), mine("10:31", "DEF-2", minutes=10),
+              call("10:45", 10, "Meet - Weekly")]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(r["name"], r["start"][11:16], r["end"][11:16], r["minutes"]) for r in view["rows"]] == [
+        ("", "10:00", "10:41", 15), ("Meet - Daily", "10:08", "10:28", 20), ("Meet - Weekly", "10:45", "10:55", 10)]
+
+
+def test_a_call_your_windows_run_up_to_keeps_its_own_time(days, monkeypatch):
+    # joining a Meet: windows up to the minute it starts, and from the minute it ends
+    call = ev("10:08", "DEF-2", "call", kind="call")._replace(until=at("10:28"), keys=("Meet - Daily",))
+    events = [mine("10:00", "DEF-2", minutes=8), call, mine("10:28", "DEF-2", minutes=10)]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: events)
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(r["name"], r["start"][11:16], r["end"][11:16], r["minutes"], r["kind"]) for r in view["rows"]] == [
+        ("", "10:00", "10:38", 18, "work"), ("Meet - Daily", "10:08", "10:28", 20, "call")]
+    assert [(w["card"], w["minutes"]) for w in view["worklogs"]] == [("DEF-2", 40)]  # the card's time stays whole
+
+
+def meet(hhmm, minutes, title, card="DEF-2", seconds=0):
+    """a call of `minutes` (and `seconds`) on `card`, under its title"""
+    return ev(hhmm, card, "call", kind="call")._replace(until=at(hhmm) + dt.timedelta(minutes=minutes, seconds=seconds),
+                                                       keys=(title,), text=f"{title}|https://meet.google.com/abc")
+
+
+def test_calls_back_to_back_are_a_row_each(days, monkeypatch):
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [meet("10:00", 30, "Meet - Daily"),
+                                                                    meet("10:30", 15, "Meet - Weekly")])
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(r["name"], r["start"][11:16], r["end"][11:16], r["minutes"]) for r in view["rows"]] == [
+        ("Meet - Daily", "10:00", "10:30", 30), ("Meet - Weekly", "10:30", "10:45", 15)]
+
+
+def test_the_minute_between_your_window_and_a_call_counts(days, monkeypatch):
+    # as it does between two windows: the window ends 35 s before the call
+    window_ = mine("10:00", "DEF-2", minutes=7)._replace(until=at("10:07") + dt.timedelta(seconds=25))
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [window_, meet("10:08", 20, "Meet - Daily"),
+                                                                    mine("10:28", "DEF-2", minutes=10)])
+    monkeypatch.setattr(web.Handler, "built", {})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(e["start"][11:16], e["end"][11:16]) for e in view["entries"]] == [
+        ("10:00", "10:08"), ("10:08", "10:28"), ("10:28", "10:38")]
+    assert [(w["card"], w["minutes"]) for w in view["worklogs"]] == [("DEF-2", 40)]
+
+
+def test_a_call_merged_with_a_window_is_one_stretch(days, monkeypatch):
+    notes = model.Event(at("10:30"), None, False, "me focus", "focus", "activitywatch window", "Notes.txt",
+                        until=at("10:40"), keys=("Notes.txt",), app="gedit")
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: [meet("10:00", 20, "Meet - Sync", card=None), notes])
+    monkeypatch.setattr(web.Handler, "built", {})
+    monkeypatch.setattr(config, "CACHE_DIR", str(days))
+    monkeypatch.setattr(views, "ASKED", set())
+    asked = [q for q in views.day_view(DATE, views.build(DATE))["questions"] if not q["gap"]]
+    assert web.merge_stretches(DATE, views.build(DATE), {"questions": [{"question": q["id"], "start": q["start"]}
+                                                                       for q in asked]}) == 2
+    web.Handler.built.clear()
+    assert [(q["start"][11:16], q["end"][11:16]) for q in views.day_view(DATE, views.build(DATE))["questions"]
+            if not q["gap"]] == [("10:00", "10:40")]
+
+
 def test_a_row_you_added_says_so(built):
     answer("09:30", "ABC-1")  # the stretch with nothing active becomes an entry you added
     view = views.day_view(DATE, views.build(DATE))

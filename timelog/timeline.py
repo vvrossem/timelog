@@ -190,6 +190,7 @@ def build(events, kept, end):
     for k in kept:
         held[k.task].append((k.start, k.end))
     agents = [(s0, s1, e.stream) for s0, s1, e in event_spans(timed(events), end) if e.kind == "aw-agent"]
+    titles = [(e.when, e.until, e.keys[0] if e.keys else e.text) for e in events if e.kind == "call" and e.until]
     entries, notes = [], []
     busy = []  # (card, start, end) of the agents' entries, as built: your lane may not count in them
     for (task, lane), intervals in sorted(per_lane.items(), key=lambda kv: kv[0][1] == "you"):  # agents first
@@ -197,8 +198,18 @@ def build(events, kept, end):
         if lane == "you":
             holes = [(a, b) for card, a, b in busy
                      if config.DURING_AGENTS == "calls" or (card and card == card_of(task))]
-            calls = [i for i in intervals if "call" in i[2]]  # they count whole
-            joined = merge(subtract(joined, holes) + subtract(calls, held[task]))
+            # calls count whole, and make entries of their own, one per call: your windows touching one,
+            # or the next call, would read as that call. A call takes the streams of what ran within it
+            # (its Meet tab)
+            per_call = defaultdict(list)
+            for a, b, s in subtract([i for i in intervals if "call" in i[2]], held[task]):
+                per_call[call_title(titles, a, b)].append((a, b, s))
+            calls = [(a, b, set().union(*(s for x0, x1, s in intervals if x0 < b and a < x1)))
+                     for pieces in per_call.values() for a, b, _ in merge(pieces)]
+            rest = merge(subtract(merge([i for i in intervals if "call" not in i[2]], config.MERGE_GAP), held[task]),
+                         config.MERGE_GAP)
+            spans = [(a, b) for a, b, _ in calls]
+            joined = [bridged(a, b, s, spans) for a, b, s in subtract(rest, holes + spans)] + calls
         for s0, s1, streams in joined:
             r0, r1 = model.round_minute(s0), model.round_minute(s1)
             if r1 <= r0:
@@ -220,6 +231,20 @@ def build(events, kept, end):
     return entries, breaks, notes
 
 
+def call_title(titles, a, b):
+    """the title of the call holding most of a..b"""
+    held = [(min(b, u) - max(a, w), title) for w, u, title in titles if w < b and a < u]
+    return max(held, key=lambda h: h[0])[1] if held else ""
+
+
+def bridged(a, b, streams, calls):
+    """a piece of your windows stretched to a call less than MERGE_GAP away, as two pieces of windows
+    are joined: the minute between them counts"""
+    a = max((c1 for c0, c1 in calls if a - config.MERGE_GAP <= c1 <= a), default=a)
+    b = min((c0 for c0, c1 in calls if b <= c0 <= b + config.MERGE_GAP), default=b)
+    return (a, b, streams)
+
+
 def card_of(task):
     """a task's card, its PR review included; None for an unattributed one"""
     return None if model.is_unattributed(task) else task.split(": ", 1)[0]
@@ -230,25 +255,27 @@ def minutes_of(start, end):
 
 
 def normalize(entries):
-    """entries of one task, source and lane that touch or overlap become one; where a task's auto
-    and manual entries overlap, the manual one wins, so no minute counts twice. An entry's agent
-    minutes are those of the entries it's made of, within its length"""
+    """entries of one task, source and lane that touch or overlap become one, a call apart from the
+    rest; where a task's auto and manual entries overlap, the manual one wins, so no minute counts
+    twice. An entry's agent minutes are those of the entries it's made of, within its length"""
     groups, sources = defaultdict(list), defaultdict(list)
     for e in entries:
-        key = (e.task, e.source, model.lane_of(e.streams))
+        key = (e.task, e.source, model.lane_of(e.streams), "call" in e.streams)
         groups[key].append((e.start, e.end, set(e.streams)))
         sources[key].append(e)
     manual = defaultdict(list)
-    for (task, source, _lane), intervals in groups.items():
+    for (task, source, _lane, _call), intervals in groups.items():
         if source == "manual":
             manual[task] += [(a, b) for a, b, _ in intervals]
     out = []
-    for (task, source, lane), intervals in groups.items():
-        intervals = merge(intervals)
+    for key, intervals in groups.items():
+        task, source = key[:2]
+        # calls that only touch stay apart: one call ends as the next begins
+        intervals = merge(intervals, -dt.timedelta(microseconds=1) if key[3] else dt.timedelta(0))
         if source == "auto":
             intervals = subtract(intervals, [(a, b) for a, b, _ in merge([(a, b, set()) for a, b in manual[task]])])
         for s0, s1, streams in intervals:
-            agent = sum(e.agent for e in sources[(task, source, lane)] if e.start < s1 and e.end > s0)
+            agent = sum(e.agent for e in sources[key] if e.start < s1 and e.end > s0)
             out.append(model.Entry(task, s0, s1, source, tuple(sorted(streams)), min(agent, minutes_of(s0, s1))))
     return sorted(out, key=lambda e: (e.start, e.task))
 
