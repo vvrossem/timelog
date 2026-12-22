@@ -23,13 +23,13 @@ function drawAsked() {
   $("asked").replaceChildren(...view.questions.map((q) => {
     const button = el("button", { "data-q": q.id });
     button.append(el("span", { class: "when" }, `${hhmm(q.start)}-${hhmm(q.end)}`),
-                  el("span", { class: "name" }, q.name ? `${q.kind} · ${q.name}` : q.kind),
+                  el("span", { class: "name" }, kindName(q.kind, q.name)),
                   el("span", { class: "dim" }, q.span.split(" · ")[1] || ""));
     button.classList.toggle("picked", pickedQ.has(q.id));
     button.addEventListener("click", (ev) => pickOr(ev, "q", q.id, () => showQuestion(q.id)));
     const pick = el("input", {
       type: "checkbox", class: "pick", "data-pick-question": q.id,
-      "aria-label": `Select stretch ${q.kind}${q.name ? `, ${q.name}` : ""}, ${hhmm(q.start)}-${hhmm(q.end)}`,
+      "aria-label": `Select stretch ${kindName(q.kind, q.name)}, ${hhmm(q.start)}-${hhmm(q.end)}`,
     });
     pick.checked = pickedQ.has(q.id);
     pick.addEventListener("change", () => {
@@ -48,7 +48,7 @@ function drawAsked() {
     const name = el("span", { class: "name" });
     name.append(answerLabel(a));
     button.append(el("span", { class: "when" }, `${hhmm(a.start)}-${hhmm(a.end)}`), name,
-                  el("span", { class: "dim" }, a.lane && a.lane !== "you" ? a.lane : ""));
+                  el("span", { class: "dim" }, a.lane && a.lane !== "you" ? laneName(a.lane) : ""));
     button.addEventListener("click", () => showAnswered(i));
     const li = el("li");
     li.append(button);
@@ -62,7 +62,7 @@ const LANE_KINDS = { agent: "agent", call: "call", todo: "todo", work: "work" };
 function rowButton(r, where = "list") {
   const pick = el("input", {
     type: "checkbox", class: "pick", "data-pick-row": r.id,
-    "aria-label": `Select ${r.lane} row for ${r.task} at ${hhmm(r.start)}-${hhmm(r.end)}`,
+    "aria-label": `Select ${laneName(r.lane)} row for ${r.task} at ${hhmm(r.start)}-${hhmm(r.end)}`,
   });
   pick.checked = picked.has(r.id);
   pick.addEventListener("change", () => {
@@ -72,9 +72,12 @@ function rowButton(r, where = "list") {
   const button = el("button", { class: "row", type: "button", "data-row": r.id,
                                 title: `${r.task} · ${hhmm(r.start)}-${hhmm(r.end)} · ${r.minutes} min` });
   const when = spanField(r.start, r.end, (start) => `span:${where}:${r.lane}:${r.task}:${start}`, () => entriesNumbered(r.entries),
-                         `${cardName(r.task)}, ${r.lane}`);
-  button.append(el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
-                el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
+                         `${cardName(r.task)}, ${laneName(r.lane)}`);
+  const lane = el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})`, title: laneName(r.lane) });
+  const logo = laneLogo(r.lane, 13, { "aria-hidden": "true" });  // its agent follows in words
+  lane.append(...(logo ? [logo, laneAgent(r.lane)] : [r.lane]));
+  button.append(lane,
+                el("span", { class: "name" }, r.name || view.agents[r.lane]?.title || (r.kind === "call" ? "call" : "")),
                 el("span", { class: "m" }, fmt(r.minutes)));
   button.classList.toggle("picked", picked.has(r.id));
   button.addEventListener("click", (ev) => pickOr(ev, "row", r.id, () => openRow(r)));

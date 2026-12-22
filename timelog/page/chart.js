@@ -44,11 +44,11 @@ function changeLabel(entry) {
 function showChartTooltip(entry, event, target) {
   const tooltip = $("chart-tooltip");
   const source = entry.sources || sourceLabel(entry);
-  let label = `${entry.task}, ${entry.lane}, ${hhmm(entry.start)}-${hhmm(entry.end)}, ${entry.minutes} min, ${source}`;
+  let label = `${entry.task}, ${laneName(entry.lane)}, ${hhmm(entry.start)}-${hhmm(entry.end)}, ${entry.minutes} min, ${source}`;
   tooltip.replaceChildren(
     el("strong", {}, entry.task),
     el("span", { class: "dim" }, `${hhmm(entry.start)}-${hhmm(entry.end)} · ${entry.minutes} min`),
-    el("span", { class: "dim" }, `${entry.lane} · ${source}`),
+    el("span", { class: "dim" }, `${laneName(entry.lane)} · ${source}`),
   );
   if (entry.given) {
     tooltip.append(el("span", { class: "dim" }, "Card given by you"));
@@ -78,7 +78,7 @@ function drawChart() {
   const { start, end } = range();
   $("range").textContent = zoom ? `${hm(start)}-${hm(end)}` : "whole day";
   $("zoom-out").disabled = !zoom;
-  const labelW = 120, rowH = 26, rowGap = 8, top = 22;
+  const labelW = 170, rowH = 26, rowGap = 8, top = 22;
   const width = Math.max(box.clientWidth, 640);
   const inner = width - labelW - 8;
   const x = (iso) => labelW + Math.min(Math.max((Date.parse(iso) - start) / (end - start), 0), 1) * inner;
@@ -102,7 +102,12 @@ function drawChart() {
   let from = null, brush = null, dragged = false;
   rows.forEach((lane, i) => {
     const y = top + i * (rowH + rowGap);
-    svg.append(el("svg:text", { x: 0, y: y + rowH / 2 + 4, class: "lane-label" }, lane));
+    // an agent's lane: its logo, then its session's title
+    const logo = laneLogo(lane, 14, { x: 0, y: y + rowH / 2 - 7 });
+    const name = logo ? view.agents[lane].title || lane : laneName(lane);
+    const label = el("svg:text", { x: logo ? 19 : 0, y: y + rowH / 2 + 4, class: "lane-label" }, name);
+    label.append(el("svg:title", {}, laneName(lane)));
+    svg.append(...[logo, label].filter(Boolean));
     if (lane === "you") {
       for (const a of view.away.filter(inRange)) {
         const r = el("svg:rect", { x: x(a.start), y: y + rowH / 2 - 3, width: Math.max(x(a.end) - x(a.start), 1),
@@ -144,7 +149,7 @@ function drawChart() {
       const r = el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
                                  class: "bar" + (faded(e.kind) ? " faded" : ""), role: "button", tabindex: 0,
                                  style: `fill: var(${COLORS[e.kind]})`, "data-n": e.n,
-                                 "aria-label": `${e.task}, ${e.lane}, ${hhmm(e.start)}-${hhmm(e.end)}, ${e.minutes} min, ${e.sources || sourceLabel(e)}` });
+                                 "aria-label": `${e.task}, ${laneName(e.lane)}, ${hhmm(e.start)}-${hhmm(e.end)}, ${e.minutes} min, ${e.sources || sourceLabel(e)}` });
       const marks = [];
       if (e.source === "manual") {
         marks.push(el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
@@ -214,5 +219,10 @@ function drawChart() {
   });
   svg.addEventListener("dblclick", () => setZoom(null));
   box.append(svg);
+  // a lane's name cut to what its column holds, once drawn: the bars start right after it
+  for (const label of svg.querySelectorAll(".lane-label")) {
+    const text = label.firstChild, full = text.data, room = labelW - 6 - Number(label.getAttribute("x"));
+    for (let n = full.length; n > 1 && label.getComputedTextLength() > room; n--) text.data = full.slice(0, n - 1) + "…";
+  }
   mark();
 }

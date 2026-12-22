@@ -169,6 +169,18 @@ def given_by_you(day, entry):
         for o in day.get("overrides", []))
 
 
+def agents_view(events):
+    """per agent lane, the agent, its logo's name and its session's title, which the page shows for
+    `agent <session>`"""
+    out = {}
+    for e in events:
+        if model.is_agent_stream(e.stream):
+            got = out.setdefault(model.lane_of(e.stream), {"agent": model.agent_name(e.stream),
+                                                             "logo": model.agent_provider(e.stream), "title": ""})
+            got["title"] = e.title or got["title"]
+    return out
+
+
 def day_view(date, built):
     """the day as the page draws it: entries numbered as `show` numbers them, per lane, and the
     questions"""
@@ -200,6 +212,7 @@ def day_view(date, built):
         "today": dt.date.today().isoformat(),
         "bounds": span(*bounds) if bounds else None,
         "lanes": ["you", *agents],
+        "agents": agents_view(events),
         "entries": [{**span(e.start, e.end), "n": n, "task": e.task, "minutes": daily.minutes(e),
                      "lane": model.lane_of(e.streams), "kind": kind_of(e), "source": e.source,
                      "given": given_by_you(day, e),

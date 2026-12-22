@@ -23,7 +23,7 @@ function splitForm(entries, reopen = reopenEntry) {
   for (const { e, box } of ticks) {
     const li = el("li");
     const tick = el("label");
-    tick.append(box, document.createTextNode(` ${hhmm(e.start)}-${hhmm(e.end)} `), el("span", { class: "what" }, `${name(e)} · ${e.lane}`), el("span", { class: "m" }, e.minutes + "m"));
+    tick.append(box, document.createTextNode(` ${hhmm(e.start)}-${hhmm(e.end)} `), el("span", { class: "what" }, `${name(e)} · ${laneName(e.lane)}`), el("span", { class: "m" }, e.minutes + "m"));
     li.append(tick);
     list.append(li);
   }
@@ -136,8 +136,8 @@ function reopenGroup(_first, task) {
 function rowHead(r) {
   const head = el("div", { class: "detail-head" });
   const entries = () => entriesNumbered(r.entries);
-  const about = el("span", { class: "dim" }, `${r.lane} · `);
-  about.append(spanField(r.start, r.end, (start) => `span:panel:${r.lane}:${r.task}:${start}`, entries, `${cardName(r.task)}, ${r.lane}`),
+  const about = el("span", { class: "dim" }, `${laneName(r.lane)} · `);
+  about.append(spanField(r.start, r.end, (start) => `span:panel:${r.lane}:${r.task}:${start}`, entries, `${cardName(r.task)}, ${laneName(r.lane)}`),
                document.createTextNode(` · ${fmt(r.minutes)}`));
   head.append(cardField(r.task, r.kind, "panel", entries, { label: `${cardName(r.task)} ${hhmm(r.start)}-${hhmm(r.end)}` }), about);
   return head;
@@ -330,7 +330,7 @@ function showAnswered(i) {
   if (!a) return showNothing();
   const body = panelStart("Answered", { mode: "answered", i });
   const head = el("div", { class: "q-head" });
-  head.append(el("div", { class: "kind" }, `${hhmm(a.start)}-${hhmm(a.end)}${a.lane && a.lane !== "you" ? " · " + a.lane : ""}`));
+  head.append(el("div", { class: "kind" }, `${hhmm(a.start)}-${hhmm(a.end)}${a.lane && a.lane !== "you" ? " · " + laneName(a.lane) : ""}`));
   const label = el("div");
   label.append(answerLabel(a));
   head.append(label);
