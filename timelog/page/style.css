@@ -1,19 +1,19 @@
 :root {
   --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e2e1dc;
-  --work: #2a9d8f; --call: #b5179e; --agent: #4361ee; --todo: #e9a10a; --away: #c9c8c2;
+  --work: #2a9d8f; --call: #b5179e; --agent: #4361ee; --todo: #e9a10a; --away: #c9c8c2; --late: #e5484d;
   --select: #1d1d1b; --hover: #f0efea; --ok: #2a9d8f; --bad: #d1495b;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   --bg: #161615; --surface: #1f1f1d; --text: #ecebe6; --muted: #9b9a94; --border: #34332f;
-  --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944;
+  --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944; --late: #ff6369;
   --select: #ecebe6; --hover: #2a2a27; --ok: #3fbfae; --bad: #ef6f7f;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --bg: #161615; --surface: #1f1f1d; --text: #ecebe6; --muted: #9b9a94; --border: #34332f;
-    --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944;
+    --work: #3fbfae; --call: #e05cc8; --agent: #7b93ff; --todo: #f2b632; --away: #4a4944; --late: #ff6369;
     --select: #ecebe6; --hover: #2a2a27; --ok: #3fbfae; --bad: #ef6f7f;
     color-scheme: dark;
   }
@@ -67,6 +67,9 @@ button.badge.todo { color: var(--text); border-color: var(--todo); background: c
 .chart rect.selected { stroke: var(--select); stroke-width: 2; }
 .chart rect.gapmark.selected { stroke: var(--todo); stroke-width: 2.5; stroke-dasharray: none; }
 .chart .faded { opacity: .15; }
+.chart rect.latemark { fill: color-mix(in srgb, var(--late) 16%, transparent); stroke: var(--late);
+  stroke-width: 1.5; stroke-dasharray: 5 3; }
+.chart rect.latemark.faded { opacity: .15; }
 .chart-tooltip { position: fixed; z-index: 20; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border);
   border-radius: 6px; background: var(--surface); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .18);
   font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }

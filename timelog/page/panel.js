@@ -191,6 +191,45 @@ function showSelection() {
   body.append(withForm(splitForm(entries, () => false)));
 }
 
+// the work recorded after the day was pushed to Jira: for each late span, the entries of your lane in
+// it, with a split form scoped to that span, so dropping or giving a card touches only that time
+function showLateWork() {
+  const body = panelStart("After the push", { mode: "late" });
+  const spans = (view.late || []).slice().sort((a, b) => a.start.localeCompare(b.start));
+  if (!spans.length) {
+    body.append(el("p", { class: "dim" }, "No work after the push on this day."));
+    return;
+  }
+  const total = spans.reduce((sum, l) => sum + Math.round((Date.parse(l.end) - Date.parse(l.start)) / 60000), 0);
+  const head = el("div", { class: "detail-head" });
+  head.append(el("strong", {}, spans.length === 1 ? "1 stretch" : spans.length + " stretches"),
+              el("span", { class: "dim" }, fmt(total) + " after the push"));
+  body.append(head);
+  body.append(el("p", { class: "dim" }, "Work recorded after this day was sent to Jira. Give it a card or drop it below: only that time is touched, the rest of the day stays as sent. Then use Send to Jira to add it."));
+  for (const l of spans) {
+    const entries = view.entries.filter((e) => e.lane === "you" && overlaps(e, l))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const section = el("div", { class: "form" });
+    section.append(el("h3", { class: "sub" }, hhmm(l.start) + "-" + hhmm(l.end)));
+    if (!entries.length) {
+      section.append(el("p", { class: "dim" }, "Nothing of yours recorded in it."));
+      body.append(section);
+      continue;
+    }
+    const form = splitForm(entries, () => false);
+    // pre-fill the split's time range to the late span, overriding the entries' own span
+    form.open = true;
+    const times = form.querySelectorAll("input[type=time]");
+    if (times.length === 2) {
+      times[0].value = hhmm(l.start);
+      times[1].value = hhmm(l.end);
+      times[1].dispatchEvent(new Event("input", { bubbles: true }));  // marks it set, refreshes the held note
+    }
+    section.append(form);
+    body.append(section);
+  }
+}
+
 // --- the panel -----------------------------------------------------------------------------------
 
 function panelStart(title, mode) {

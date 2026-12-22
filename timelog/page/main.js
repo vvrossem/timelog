@@ -112,6 +112,23 @@ $("date").addEventListener("change", () => $("date").value && load($("date").val
 $("zoom-out").addEventListener("click", () => setZoom(null));
 $("push-open").addEventListener("click", () => view && showPlan());
 $("push-open-2").addEventListener("click", () => view && showPlan());
+function drawLateControls() {
+  const has = Boolean(view && view.late && view.late.length);
+  $("late-filter").hidden = !has;
+  $("pick-late").hidden = !has;
+  if (!has) focus.delete("late");
+}
+$("late-filter").addEventListener("click", () => {
+  if (focus.has("late")) focus.delete("late"); else focus.add("late");
+  drawFilters();
+});
+$("pick-late").addEventListener("click", () => {
+  if (!view || !view.late || !view.late.length) return;
+  focus.clear();
+  focus.add("late");
+  drawFilters();
+  showLateWork();
+});
 $("todo-badge").addEventListener("click", () => view && view.questions.length && showQuestion(view.questions[0].id));
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.defaultPrevented) return;

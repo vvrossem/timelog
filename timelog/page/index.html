@@ -54,6 +54,8 @@ try {
         <button class="filter" data-kind="todo" aria-pressed="false" style="--c: var(--todo)">to answer</button>
         <button class="filter gap" data-kind="gap" aria-pressed="false">nothing active</button>
         <button class="filter" data-kind="away" aria-pressed="false" style="--c: var(--away)">away</button>
+        <button class="filter late" data-kind="late" id="late-filter" aria-pressed="false" style="--c: var(--late)" hidden>after the push</button>
+        <button class="link" id="pick-late" hidden title="Select your work recorded after this day was pushed, to drop it, give it a card, or send it">Pick the work after the push</button>
         <button class="link" id="show-all" hidden>show all</button>
       </div>
       <div class="zoom"><span id="range"></span><button id="zoom-out" disabled>Whole day</button></div>
