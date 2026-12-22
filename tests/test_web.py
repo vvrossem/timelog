@@ -735,6 +735,55 @@ def test_a_split_on_a_day_that_changed_is_refused(built):
             web.split_entry(DATE, views.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
 
 
+def posted(port, path, body):
+    status, _kind, data = call(port, path, "POST", body=body)
+    return status, json.loads(data)
+
+
+def test_undo_puts_the_day_back_as_it_was_before_each_change_the_page_made(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    day = lambda: json.loads(call(server, f"/api/day?date={DATE}")[2])
+    assert day()["undo"] == 0
+    assert call(server, "/api/comment", "POST", body={"date": DATE, "task": "DEF-2", "comment": "Daily"})[0] == 200
+    first = day()["entries"][2]  # DEF-2 10:30-10:50, read again as the page does after a change
+    assert call(server, "/api/resize", "POST", body={"date": DATE, "entries": [{"n": first["n"], "start": first["start"]}],
+                                                     "start": "10:35", "end": "10:50"})[0] == 200
+    view = day()
+    assert view["undo"] == 2 and [g["comment"] for g in view["groups"] if g["task"] == "DEF-2"] == ["Daily"]
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["changed"]) == (200, {"what": "resize", "rule": False})
+    view = day()
+    assert ("DEF-2", "10:30", "10:50") in [(e["task"], e["start"][11:16], e["end"][11:16]) for e in view["entries"]]
+    assert view["undo"] == 1 and store.load_day(DATE)["comments"] == {"DEF-2": "Daily"}
+    call(server, "/api/revert", "POST", body={"date": DATE})  # the first change: there was no day file
+    assert store.load_day(DATE) is None and day()["undo"] == 0
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["error"]) == (400, "nothing to undo on this day")
+
+
+def test_undo_says_when_the_change_it_takes_back_added_a_rule(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    q = next(q for q in json.loads(call(server, f"/api/day?date={DATE}")[2])["questions"] if q["start"][11:16] == "10:00")
+    assert call(server, "/api/answer", "POST", body={"date": DATE, "question": q["id"], "start": q["start"],
+                                                     "task": "TOOL-1", "scope": 0})[0] == 200
+    call(server, f"/api/day?date={DATE}")
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["changed"]) == (200, {"what": "answer", "rule": True})
+
+
+def test_undo_leaves_a_day_changed_elsewhere_since_as_it_is(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    call(server, f"/api/day?date={DATE}")
+    call(server, "/api/comment", "POST", body={"date": DATE, "task": "DEF-2", "comment": "Daily"})
+    day = store.load_day(DATE)
+    day["comments"]["DEF-2"] = "from the terminal"
+    store.save_day(DATE, day, quiet=True)
+    call(server, f"/api/day?date={DATE}")
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["error"]) == (400, "the day changed elsewhere since: nothing undone")
+    assert store.load_day(DATE)["comments"] == {"DEF-2": "from the terminal"}
+
+
 def resize(numbers, start, end):
     """makes entries run from start to end, as the page does: on the day it just read"""
     b = views.build(DATE)

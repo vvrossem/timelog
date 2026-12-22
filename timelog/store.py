@@ -30,11 +30,17 @@ def load_day(date):
             "overrides": data.get("overrides", []), "breaks": data.get("breaks", []), "entered": data.get("entered"), "saved": data.get("saved")}
 
 
-def save_day(date, day, quiet=False):
+def backup_day(date):
+    """a copy of the day file, if any, in the backups"""
     os.makedirs(config.BACKUPS, exist_ok=True)
     path = day_path(date)
     if os.path.exists(path):
         shutil.copy2(path, f"{config.BACKUPS}/{date}-{dt.datetime.now():%Y%m%d-%H%M%S-%f}.json")
+
+
+def save_day(date, day, quiet=False):
+    backup_day(date)
+    path = day_path(date)
     data = {
         "entries": [
             {"task": e.task, "start": e.start.isoformat(), "end": e.end.isoformat(), "source": e.source,

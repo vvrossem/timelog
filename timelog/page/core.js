@@ -165,6 +165,8 @@ function render() {
   $("day-label").textContent = view.label;
   document.title = "timelog · " + view.label;
   $("pushed").hidden = !view.pushed;
+  $("undo-change").hidden = !view.undo;
+  $("undo-change").title = `Take back the last change made here (Ctrl+Z): ${view.undo} can be`;
   // sent, then changed: Jira has the worklogs as they were
   $("pushed").textContent = view.unsent ? `handed over · ${view.unsent} change${view.unsent > 1 ? "s" : ""} not sent` : "handed over";
   $("pushed").classList.toggle("unsent", view.unsent > 0);
