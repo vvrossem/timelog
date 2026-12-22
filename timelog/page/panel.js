@@ -111,7 +111,7 @@ function showQuestionSelection() {
   for (const q of asked) {
     const li = el("li");
     li.append(el("span", { class: "m" }, q.span.split(" · ")[1] || ""),
-              el("span", { class: "what" }, `${hhmm(q.start)}-${hhmm(q.end)} ${q.name ? q.kind + " · " + q.name : q.kind}`));
+              el("span", { class: "what" }, `${hhmm(q.start)}-${hhmm(q.end)} ${kindName(q.kind, q.name)}`));
     list.append(li);
   }
   body.append(list);

@@ -294,7 +294,7 @@ def prompts(turns, info):
         stream = agent_stream(t)
         out.append(model.Event(t["start"], card, review, stream, "claude",
                                f"{stream} {data.get('project', '')}", (data.get("prompt") or "")[:200],
-                               until=t["start"], ref=data.get("turn_id")))
+                               until=t["start"], ref=data.get("turn_id"), title=info[session]["title"]))
     return out
 
 
@@ -326,6 +326,7 @@ def agent_turns(turns, info):
             stream, text = session, data.get("prompt", "")
         tokens = tuple(data.get(k) or 0 for k in TOKENS)
         out += [model.Event(a, card, review, stream, "aw-agent", "activitywatch agents", text, until=b,
-                            ref=data.get("turn_id"), tokens=tokens if i == 0 and any(tokens) else ())
+                            ref=data.get("turn_id"), tokens=tokens if i == 0 and any(tokens) else (),
+                            title=info[session_of_turn(t)]["title"])
                 for i, (a, b) in enumerate(worked(t))]
     return out

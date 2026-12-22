@@ -35,9 +35,18 @@ def built(days, monkeypatch):
     monkeypatch.setattr(views, "ASKED", set())
 
 
+def test_an_agent_lane_is_named_after_its_agent_and_its_sessions_title(built, monkeypatch):
+    titled = [e._replace(title="Invoice export") if e.stream == "claude s1" else e for e in day_events()]
+    monkeypatch.setattr(sources, "day_events", lambda date, cards: titled + [ev("12:00", "ABC-1", stream="copilot s2")])
+    assert views.day_view(DATE, views.build(DATE))["agents"] == {
+        "agent s1": {"agent": "Claude", "logo": "claude", "title": "Invoice export"},
+        "agent s2": {"agent": "Copilot", "logo": "copilot", "title": ""}}
+
+
 def test_the_day_has_a_lane_per_agent_session_and_flags_what_to_answer(built, days):
     view = views.day_view(DATE, views.build(DATE))
     assert view["lanes"] == ["you", "agent s1"]
+    assert view["agents"] == {"agent s1": {"agent": "Claude", "logo": "claude", "title": ""}}
     assert [(e["n"], e["task"], e["lane"], e["kind"]) for e in view["entries"]] == [
         (1, "ABC-1", "agent s1", "agent"), (2, "?", "you", "todo"), (3, "DEF-2", "you", "work"), (4, "?", "you", "todo")]
     assert [e["source"] for e in view["entries"]] == ["auto"] * 4

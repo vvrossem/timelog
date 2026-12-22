@@ -207,7 +207,7 @@ function showQuestion(id) {
   if (!q) return showNothing();
   const body = panelStart("To answer", { mode: "question", id });
   const head = el("div", { class: "q-head" });
-  head.append(el("div", { class: "kind" }, `${q.kind} · ${q.span}`));
+  head.append(el("div", { class: "kind" }, `${q.name ? laneAgent(q.kind) : laneName(q.kind)} · ${q.span}`));
   if (q.name) head.append(el("div", { class: "dim" }, q.name));
   body.append(head);
   for (const section of q.sections) {
@@ -289,7 +289,7 @@ async function showEntry(n) {
   const head = el("div", { class: "detail-head" });
   const about = el("span", { class: "dim" }, `#${entry.n} · `);
   if (e) {
-    about.append(spanField(e.start, e.end, (start) => `span:entry:${e.lane}:${e.task}:${start}`, () => entriesNumbered([e.n]), `${cardName(e.task)}, ${e.lane}`),
+    about.append(spanField(e.start, e.end, (start) => `span:entry:${e.lane}:${e.task}:${start}`, () => entriesNumbered([e.n]), `${cardName(e.task)}, ${laneName(e.lane)}`),
                  document.createTextNode(` · ${entry.minutes} min`));
     head.append(cardField(e.task, e.kind, "entry", () => entriesNumbered([e.n]), { label: `${cardName(e.task)} ${hhmm(e.start)}-${hhmm(e.end)}` }), about);
   } else {

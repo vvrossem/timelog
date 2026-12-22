@@ -26,6 +26,7 @@ class Event(NamedTuple):
     guessed: bool = False  # its card came from a rule or an answer, not from what it shows
     tokens: tuple = ()  # an agent turn's (input, output, cache write, cache read), on its first stretch
     app: str = ""  # the application of a piece of your lane, as ActivityWatch names it
+    title: str = ""  # an agent's event: its session's title
 
 
 class Entry(NamedTuple):
@@ -59,6 +60,19 @@ def agent_session(stream):
 def agent_label(stream):
     """the user-facing `agent <session>` label for any provider's stream"""
     return f"agent {stream.split(' ', 1)[1]}" if is_agent_stream(stream) else stream
+
+
+AGENTS = {"claude": "Claude", "copilot": "Copilot"}
+
+
+def agent_provider(stream):
+    return stream.split(" ", 1)[0]
+
+
+def agent_name(stream):
+    """the agent of an agent stream, as the page names it: Claude, Copilot"""
+    provider = agent_provider(stream)
+    return AGENTS.get(provider, provider.capitalize())
 
 
 def is_unattributed(task):

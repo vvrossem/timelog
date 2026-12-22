@@ -86,6 +86,14 @@ def test_tl_wins_over_the_card_of_a_folder_and_a_window_has_the_card_of_its_time
     assert [(f"{e.when:%H:%M}", e.card) for e in out if e.kind == "focus"] == [("09:15", "ABC-1"), ("09:45", "ABC-2")]
 
 
+def test_an_agents_events_carry_its_sessions_title_named_later_too(aw):
+    aw["agent.turn"] = [turn("09:00", 10, "s1", "work on A"), turn("09:30", 10, "s1", "more", title="Invoice export"),
+                        turn("10:00", 10, "s2", "other", agent="github-copilot")]
+    out, _info = activitywatch.combine(at("00:00"), at("23:59"), re.compile(r"ABC-\d+"), "me")
+    assert {(e.stream, e.title) for e in out if model.is_agent_stream(e.stream)} == {
+        ("claude s1", "Invoice export"), ("copilot s2", "")}
+
+
 def test_activitywatch_turns_take_the_card_of_their_session(aw):
     aw["agent.turn"] = [turn("09:00", 40, "s1", "work on A"),
                         aw_event("09:05", 50, session_id="s1", subagent_id="sub12345abc", description="research",
