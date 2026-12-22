@@ -305,6 +305,9 @@ A row's time shortened drops what it had outside, which **Answered** lists to br
 lengthened takes your time there, and the minutes without any are added by you. An agent's time,
 and time without a card, can only be shortened.
 
+The chart tells what you changed from what ActivityWatch recorded: time you added is striped, time
+you dropped is a dashed outline where it was, and a dot marks a card you gave.
+
 ## Merging stretches
 In `timelog serve`, tick two or more of your stretches to answer (Ctrl/Shift+click, or the boxes) and press **Merge**: they
 become one stretch, answered once, however far apart they are (a call and the minutes of window after it). It is kept as renames

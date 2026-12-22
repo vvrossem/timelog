@@ -160,6 +160,15 @@ def answers_of(day):
     return sorted(out, key=lambda a: a["start"])
 
 
+def given_by_you(day, entry):
+    """whether you gave a recorded entry its card: an answer, a card changed or a row lengthened over it"""
+    lane = model.lane_of(entry.streams)
+    return entry.source == "auto" and any(
+        o["to"] == entry.task and o.get("lane", lane) == lane
+        and dt.datetime.fromisoformat(o["start"]) < entry.end and entry.start < dt.datetime.fromisoformat(o["end"])
+        for o in day.get("overrides", []))
+
+
 def day_view(date, built):
     """the day as the page draws it: entries numbered as `show` numbers them, per lane, and the
     questions"""
@@ -193,6 +202,7 @@ def day_view(date, built):
         "lanes": ["you", *agents],
         "entries": [{**span(e.start, e.end), "n": n, "task": e.task, "minutes": daily.minutes(e),
                      "lane": model.lane_of(e.streams), "kind": kind_of(e), "source": e.source,
+                     "given": given_by_you(day, e),
                      "sources": cli.sources_of(e),
                      "comment": daily.comment_of(day, e.task) or "", "default": e.task not in day["comments"]}
                     for n, e in shown],

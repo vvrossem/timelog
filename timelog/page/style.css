@@ -67,6 +67,15 @@ button.badge.todo { color: var(--text); border-color: var(--todo); background: c
 .chart rect.selected { stroke: var(--select); stroke-width: 2; }
 .chart rect.gapmark.selected { stroke: var(--todo); stroke-width: 2.5; stroke-dasharray: none; }
 .chart .faded { opacity: .15; }
+/* what you changed: time added striped, dropped outlined where it was, a card you gave dotted */
+.chart .hatch { fill: var(--surface); fill-opacity: .55; }
+.chart rect.dropped { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chart circle.given { fill: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 16px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+.legend .added::before { background: repeating-linear-gradient(45deg, var(--work) 0 3px, color-mix(in srgb, var(--work) 45%, var(--surface)) 3px 6px); }
+.legend .dropped::before { border: 1.5px dashed var(--muted); }
+.legend .given::before { background: radial-gradient(circle at 5px 5px, var(--surface) 2.5px, var(--work) 3px); }
 .chart-tooltip { position: fixed; z-index: 20; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border);
   border-radius: 6px; background: var(--surface); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .18);
   font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }

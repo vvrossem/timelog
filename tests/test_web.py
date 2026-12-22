@@ -789,6 +789,15 @@ def test_time_you_added_is_shortened_or_lengthened_as_it_is(built):
     assert store.load_day(DATE)["overrides"] == []  # nothing to replay: it isn't ActivityWatch's
 
 
+def test_the_page_tells_the_time_you_changed_from_what_was_recorded(built):
+    resize(3, "10:15", "10:45")  # DEF-2 10:30-10:50: the spreadsheet's 10:15-10:20, 10:20-10:30 added, 10:45-10:50 dropped
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(e["task"], e["start"][11:16], e["source"], e["given"]) for e in view["entries"] if e["task"] == "DEF-2"] == [
+        ("DEF-2", "10:15", "auto", True), ("DEF-2", "10:20", "manual", False), ("DEF-2", "10:30", "auto", False)]
+    assert [(a["kind"], a["start"][11:16], a["end"][11:16], a["lane"]) for a in view["answers"]] == [
+        ("card", "10:15", "10:20", "you"), ("added", "10:20", "10:30", "you"), ("dropped", "10:45", "10:50", "you")]
+
+
 @pytest.mark.parametrize("numbers, start, end, error", [
     (3, "10:45", "10:40", "an end after the start"), ([1, 3], "09:00", "10:50", "entries of one card and lane"),
     (3, "10:3", "10:40", "start as HH:MM")])
