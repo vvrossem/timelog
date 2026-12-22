@@ -302,8 +302,8 @@ def recent_cards(date):
 
 def review_rows(day, gaps, events):
     """the review's rows and what each is made of: a line per agent session and task, then your
-    entries grouped per task while less than JOIN_GAP apart (per window for those to answer), and
-    the gaps"""
+    entries grouped per task while less than JOIN_GAP apart (per window for those to answer, per
+    call for calls), and the gaps"""
     return labelled(day, named_rows(day, gaps, events))
 
 
@@ -337,7 +337,10 @@ def named_rows(day, gaps, events):
             sessions[(lane.removeprefix("agent "), e.task)].append(i)
             continue
         label = name(e)
-        key = (e.task, e.source, label if model.is_unattributed(e.task) else "")
+        # a call is a row of its own, joined only to the rest of the same call: among your other
+        # entries, its time would read as the whole row's
+        call = "call" in e.streams and not e.task.startswith(config.MERGED)  # gathered by hand: one row
+        key = (e.task, e.source, label if model.is_unattributed(e.task) or call else "", call)
         group = open_.get(key)
         # stretches gathered by hand make one row however far apart they are
         if group and e.source == "auto" and (e.start - entries[group[2][-1] - 1].end <= config.JOIN_GAP
