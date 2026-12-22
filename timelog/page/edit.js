@@ -11,6 +11,7 @@ let fieldNext = null;  // a field opened while another saved: opened once the da
 // an error to show, or null once saved (the day read again, the page drawn anew)
 function editable(display, key, build) {
   display.dataset.edit = key;
+  display.classList.add("editable");
   display.edit = build;
   // pressed while another is open: that one saves first, and the page is dimmed until it's drawn again,
   // so the click may never come. Opened once the save is done

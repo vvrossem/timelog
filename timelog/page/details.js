@@ -195,7 +195,7 @@ function commentLine(g, where = "group") {
     : g.replaced ? "What Jira gets has the card's own comment: changing this one replaces it"
     : g.default ? "Suggested: click to write your own" : "Click to change it";
   const line = el("button", { class: "comment" + (g.default ? " default" : "") + (g.comment ? "" : " none")
-                                + (g.replaced ? " replaced" : ""), type: "button", title },
+                                + (g.replaced ? " replaced" : "") + (g.card ? " joined" : ""), type: "button", title },
                   g.comment || "add a comment");
   const key = `comment:${where}:${g.card ? "card " : ""}${g.task}`;
   return editable(line, key, () => commentEditor(g, key));
@@ -262,11 +262,13 @@ function commentEditor(g, key) {
       saveField();
     }
   });
-  box.append(input, actions, error);
+  const notes = el("div", { class: "card-notes" });
+  box.append(input, actions, error, notes);
+  cardNotes(g, notes);
   return { node: box, input, dirty: () => input.value.trim() !== g.comment.trim(), save: send };
 }
 
-// what to write a card's comment from: its PRs and prompts that day
+// what to write a card's comment from, under its editor: its PRs and prompts that day
 async function cardNotes(g, box) {
   let got;
   try {
@@ -274,9 +276,8 @@ async function cardNotes(g, box) {
   } catch (e) {
     return;  // the comment can be written without them
   }
-  if (panel.mode !== "group" || panel.task !== g.task || (!got.prs.length && !got.prompts.length)) return;
+  if (!box.isConnected || (!got.prs.length && !got.prompts.length)) return;  // closed meanwhile, or nothing
   const details = el("details", { class: "glances" });
-  details.open = g.default;
   details.append(el("summary", {}, [got.prs.length && `${got.prs.length} PR${got.prs.length > 1 ? "s" : ""}`,
                                      got.prompts.length && `${got.prompts.length} prompt${got.prompts.length > 1 ? "s" : ""}`]
     .filter(Boolean).join(" and ") + " to write it from"));
@@ -309,10 +310,7 @@ function showGroup(task) {
   body.append(list);
   const comment = commentBlock(g);
   if (g.replaced) comment.append(el("p", { class: "dim" }, "Jira gets the card's own comment, written in What Jira gets: saving this one replaces it."));
-  const notes = el("div", { class: "card-notes" });
-  comment.append(notes);
   body.append(comment);
-  cardNotes(g, notes);
   const entries = entriesOfGroup(g).map((n) => view.entries.find((e) => e.n === n)).filter(Boolean)
     .sort((a, b) => a.start.localeCompare(b.start));
   const wrap = el("div", { class: "form" });

@@ -146,6 +146,11 @@ header button.primary { margin-left: 4px; }
 :is(.group, .panel-comment, .worklog-comment) .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
 :is(.group, .panel-comment, .worklog-comment) .comment-edit { padding: 2px 8px 6px; }
 :is(.group, .panel-comment) .comment.replaced { text-decoration: line-through; color: var(--muted); }
+/* a value changed where it shows (edit.js): a pencil says so, clearer under the pointer or the focus */
+.editable::after { content: "✎"; margin-left: 6px; font-style: normal; color: var(--muted); opacity: .5; }
+.editable:hover::after, .editable:focus-visible::after { opacity: 1; color: var(--text); }
+.comment.default.editable::before { content: "suggested · "; font-size: 12px; font-style: normal; }
+.comment.default.joined.editable::before { content: "from its tasks · "; }
 .comment-edit textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; resize: vertical; }
 .comment-edit .actions { margin-top: 6px; }
