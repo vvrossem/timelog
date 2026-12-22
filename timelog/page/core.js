@@ -134,6 +134,31 @@ async function load(date, keep = false) {
   return true;
 }
 
+// after a change made where it shows: the day read again, the panel showing what it showed, and the
+// focus back on the field changed (`key`, see edit.js), unless another was opened meanwhile
+async function refresh(key) {
+  const before = panel;
+  const row = before.mode === "row" ? rowOf(before.id) : null;
+  const entry = before.mode === "entry" ? view.entries.find((e) => e.n === before.n) : null;
+  const question = before.mode === "question" ? current() : null;
+  if (!(await load(view.date, true))) return false;
+  if (before.mode === "group" && groupOf(before.task)) showGroup(before.task);
+  else if (row) {
+    const there = view.rows.filter((r) => r.lane === row.lane && overlaps(r, row));
+    const again = there.find((r) => r.task === row.task) || there[0];
+    if (again && again.question === null) await showRow(again.id);
+    else if (again) showQuestion(again.question);
+  } else if (entry) {
+    const again = view.entries.find((e) => e.lane === entry.lane && overlaps(e, entry));
+    if (again) await showEntry(again.n);
+  } else if (question) {
+    const again = view.questions.find((q) => overlaps(q, question));
+    if (again) showQuestion(again.id);
+  }
+  if (key && !fieldNext && (!fieldOpen || fieldOpen.key === key)) fieldNode(key)?.focus();
+  return true;
+}
+
 function render() {
   $("day-label").textContent = view.label;
   document.title = "timelog · " + view.label;

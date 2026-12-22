@@ -178,7 +178,7 @@ async function showRow(id) {
     body.append(details);
   }
   const g = groupOf(r.task);
-  if (g) body.append(commentBlock(g, () => showRow(id)));
+  if (g) body.append(commentBlock(g));
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, "Change its card"));
   wrap.append(editForm(entries, got.scopes, r.task, reopenRow, "Drop it").form);
@@ -188,8 +188,8 @@ async function showRow(id) {
 
 // a card's comment where it shows: click it to change it there (one field open at a time, see edit.js).
 // `g` is a task's group, or a card's worklog ({card, tasks}) whose own comment stands for its tasks';
-// `where` tells apart the places it shows; `after` shows what to see once saved
-function commentLine(g, after, where = "group") {
+// `where` tells apart the places it shows
+function commentLine(g, where = "group") {
   const title = g.card ? (g.default ? `Its ${g.tasks} tasks' comments, joined: click to write the card's own`
                                     : "The card's own comment, whatever its tasks say: click to change it")
     : g.replaced ? "What Jira gets has the card's own comment: changing this one replaces it"
@@ -197,18 +197,20 @@ function commentLine(g, after, where = "group") {
   const line = el("button", { class: "comment" + (g.default ? " default" : "") + (g.comment ? "" : " none")
                                 + (g.replaced ? " replaced" : ""), type: "button", title },
                   g.comment || "add a comment");
-  return editable(line, `comment:${where}:${g.card ? "card " : ""}${g.task}`, () => commentEditor(g, after));
+  const key = `comment:${where}:${g.card ? "card " : ""}${g.task}`;
+  return editable(line, key, () => commentEditor(g, key));
 }
 
 // the comment of the card an entry or row has, in its panel
-function commentBlock(g, after) {
+function commentBlock(g) {
   const box = el("div", { class: "form panel-comment" });
-  box.append(el("h3", { class: "sub" }, "Worklog comment"), commentLine(g, after, "panel"));
+  box.append(el("h3", { class: "sub" }, "Worklog comment"), commentLine(g, "panel"));
   return box;
 }
 
-// the editor of the comment Jira gets for a card, one line; saved empty, the suggestion comes back
-function commentEditor(g, after = () => showGroup(g.task)) {
+// the editor of the comment Jira gets for a card, one line; saved empty, the suggestion comes back.
+// Saved, the page stays as it was, the focus on the comment (`key`)
+function commentEditor(g, key) {
   const box = el("div", { class: "comment-edit" });
   const input = el("textarea", { rows: 2, "aria-label": `Comment of ${g.task}`, placeholder: "what you did, as Jira gets it",
                                  spellcheck: "true" });
@@ -235,9 +237,7 @@ function commentEditor(g, after = () => showGroup(g.task)) {
     }
     if (done.stale) return null;
     saved = { text: `${g.task}: ${value.trim() ? "comment saved" : g.card ? "its tasks' comments back" : "the suggested comment back"}`, locate: null };
-    if (!(await load(view.date, true))) return null;
-    status("Saved: " + saved.text);
-    if (after) after();
+    if (await refresh(key)) status("Saved: " + saved.text);
     return null;
   };
   save.addEventListener("click", () => saveField());
@@ -307,7 +307,7 @@ function showGroup(task) {
   const list = el("ul", { class: "rows" });
   list.append(...g.rows.map(rowOf).map(rowButton));
   body.append(list);
-  const comment = commentBlock(g, () => showGroup(g.task));
+  const comment = commentBlock(g);
   if (g.replaced) comment.append(el("p", { class: "dim" }, "Jira gets the card's own comment, written in What Jira gets: saving this one replaces it."));
   const notes = el("div", { class: "card-notes" });
   comment.append(notes);

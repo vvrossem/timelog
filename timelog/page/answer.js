@@ -320,7 +320,7 @@ async function showEntry(n) {
     }
   }
   const g = groupOf(entry.task);
-  if (g) body.append(commentBlock(g, () => showEntry(n)));
+  if (g) body.append(commentBlock(g));
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, entry.task === "?" ? "Its card" : "Change its card"));
   wrap.append(editForm([e], entry.scopes, entry.task === "?" ? "" : entry.task).form);
