@@ -388,7 +388,7 @@ def date_of(query):
     return date.isoformat()
 
 
-SCRIPTS = ("core", "chart", "lists", "settings", "panel", "answer", "details", "main")  # in index.html's order
+SCRIPTS = ("core", "chart", "lists", "settings", "panel", "answer", "edit", "details", "main")  # in index.html's order
 PAGE_ASSETS = {
     **{f"/assets/{name}.js": (f"{name}.js", "text/javascript") for name in SCRIPTS},
     "/assets/style.css": ("style.css", "text/css"),

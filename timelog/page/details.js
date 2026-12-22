@@ -186,9 +186,10 @@ async function showRow(id) {
   if (entries.some((e) => e.minutes > 1)) body.append(withForm(splitForm(entries, reopenRow)));
 }
 
-// a card's comment where it shows: click it to change it there. `after` shows what to see once saved.
-// `g` is a task's group, or a card's worklog ({card, tasks}) whose own comment stands for its tasks'
-function commentLine(g, after) {
+// a card's comment where it shows: click it to change it there (one field open at a time, see edit.js).
+// `g` is a task's group, or a card's worklog ({card, tasks}) whose own comment stands for its tasks';
+// `where` tells apart the places it shows; `after` shows what to see once saved
+function commentLine(g, after, where = "group") {
   const title = g.card ? (g.default ? `Its ${g.tasks} tasks' comments, joined: click to write the card's own`
                                     : "The card's own comment, whatever its tasks say: click to change it")
     : g.replaced ? "What Jira gets has the card's own comment: changing this one replaces it"
@@ -196,24 +197,18 @@ function commentLine(g, after) {
   const line = el("button", { class: "comment" + (g.default ? " default" : "") + (g.comment ? "" : " none")
                                 + (g.replaced ? " replaced" : ""), type: "button", title },
                   g.comment || "add a comment");
-  line.addEventListener("click", () => {
-    const editor = commentEditor(g, () => editor.replaceWith(commentLine(g, after)), after);
-    line.replaceWith(editor);
-    editor.querySelector("textarea").focus();
-  });
-  return line;
+  return editable(line, `comment:${where}:${g.card ? "card " : ""}${g.task}`, () => commentEditor(g, after));
 }
 
 // the comment of the card an entry or row has, in its panel
 function commentBlock(g, after) {
   const box = el("div", { class: "form panel-comment" });
-  box.append(el("h3", { class: "sub" }, "Worklog comment"), commentLine(g, after));
+  box.append(el("h3", { class: "sub" }, "Worklog comment"), commentLine(g, after, "panel"));
   return box;
 }
 
-// the comment Jira gets for a card, one line: Enter saves, Escape gives up (`cancel`, when there's
-// somewhere to go back to); saved empty, the suggestion comes back
-function commentEditor(g, cancel, after = () => showGroup(g.task)) {
+// the editor of the comment Jira gets for a card, one line; saved empty, the suggestion comes back
+function commentEditor(g, after = () => showGroup(g.task)) {
   const box = el("div", { class: "comment-edit" });
   const input = el("textarea", { rows: 2, "aria-label": `Comment of ${g.task}`, placeholder: "what you did, as Jira gets it",
                                  spellcheck: "true" });
@@ -222,48 +217,53 @@ function commentEditor(g, cancel, after = () => showGroup(g.task)) {
   const actions = el("div", { class: "actions" });
   const save = el("button", { class: "primary", type: "button" }, "Save comment");
   const buttons = [save];
-  const send = async (text, button) => {
+  let text = null, button = save;  // what a button asked to save instead of the field's text
+  const send = async () => {
+    const value = text ?? input.value;
     const label = button.textContent;
     buttons.forEach((b) => { b.disabled = true; });
     button.textContent = "Saving…";
     error.textContent = "";
-    const done = await post("/api/comment", g.card ? { card: g.card, comment: text } : { task: g.task, comment: text });
+    const done = await post("/api/comment", g.card ? { card: g.card, comment: value } : { task: g.task, comment: value });
     if (done.error) {
       error.textContent = done.error;
       buttons.forEach((b) => { b.disabled = false; });
       button.textContent = label;
-      return;
+      text = null;
+      button = save;
+      return done.error;
     }
-    if (done.stale) return;
-    saved = { text: `${g.task}: ${text.trim() ? "comment saved" : g.card ? "its tasks' comments back" : "the suggested comment back"}`, locate: null };
-    if (!(await load(view.date, true))) return;
+    if (done.stale) return null;
+    saved = { text: `${g.task}: ${value.trim() ? "comment saved" : g.card ? "its tasks' comments back" : "the suggested comment back"}`, locate: null };
+    if (!(await load(view.date, true))) return null;
     status("Saved: " + saved.text);
-    after();
+    if (after) after();
+    return null;
   };
-  save.addEventListener("click", () => send(input.value, save));
+  save.addEventListener("click", () => saveField());
   actions.append(save);
   if (!g.default) {
     const back = g.card ? el("button", { type: "button", title: "The card's own comment goes: Jira gets its tasks' again" }, "Use its tasks' comments")
       : el("button", { type: "button", title: "Your comment goes, timelog's suggestion comes back" }, "Use the suggestion");
-    back.addEventListener("click", () => send("", back));
+    back.addEventListener("click", () => {
+      text = "";
+      button = back;
+      saveField();
+    });
     buttons.push(back);
     actions.append(back);
   }
-  if (cancel) {
-    const no = el("button", { type: "button" }, "Cancel");
-    no.addEventListener("click", cancel);
-    actions.append(no);
-  }
+  const no = el("button", { type: "button", title: "Escape" }, "Cancel");
+  no.addEventListener("click", () => fieldOpen?.close(true));
+  actions.append(no);
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey) {
       ev.preventDefault();
-      send(input.value, save);
-    } else if (ev.key === "Escape" && cancel) {
-      cancel();
+      saveField();
     }
   });
   box.append(input, actions, error);
-  return box;
+  return { node: box, input, dirty: () => input.value.trim() !== g.comment.trim(), save: send };
 }
 
 // what to write a card's comment from: its PRs and prompts that day
@@ -307,8 +307,7 @@ function showGroup(task) {
   const list = el("ul", { class: "rows" });
   list.append(...g.rows.map(rowOf).map(rowButton));
   body.append(list);
-  const comment = el("div", { class: "form" });
-  comment.append(el("h3", { class: "sub" }, "Worklog comment"), commentEditor(g, null));
+  const comment = commentBlock(g, () => showGroup(g.task));
   if (g.replaced) comment.append(el("p", { class: "dim" }, "Jira gets the card's own comment, written in What Jira gets: saving this one replaces it."));
   const notes = el("div", { class: "card-notes" });
   comment.append(notes);

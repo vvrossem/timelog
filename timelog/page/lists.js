@@ -205,8 +205,8 @@ function drawWorklogs() {
     // still, the card's own, which stands for what its tasks' comments join into
     const tasks = view.groups.filter((g) => w.tasks.includes(g.task));
     const comment = el("td", { class: "worklog-comment" });
-    if (tasks.length === 1 && !w.own) comment.append(commentLine(tasks[0]));
-    else comment.append(commentLine({ task: w.card, card: w.card, comment: w.comment, default: !w.own, tasks: tasks.length }));
+    if (tasks.length === 1 && !w.own) comment.append(commentLine(tasks[0], undefined, "table"));
+    else comment.append(commentLine({ task: w.card, card: w.card, comment: w.comment, default: !w.own, tasks: tasks.length }, undefined, "table"));
     tr.append(card, el("td", { class: "time" }, hhmm(w.start)), el("td", { class: "time" }, fmt(w.minutes)), comment);
     return tr;
   }));
