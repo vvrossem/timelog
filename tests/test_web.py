@@ -125,7 +125,7 @@ def test_reading_the_day_asks_jira_about_its_cards_once(built, monkeypatch):
     monkeypatch.setattr(jira_rest, "Client", lambda: fake)
     view = views.day_view(DATE, views.build(DATE))
     assert [g["summary"] for g in view["groups"]] == ["Discount on invoice lines", ""]  # DEF-2: Jira doesn't know it
-    assert view["groups"][0]["comment"] == "Discount on invoice lines"  # suggested once Jira answered
+    assert view["groups"][0]["comment"] == ""  # not suggested: Jira shows the worklog on the card
     assert view["jira"] is None
     asked = len(fake.calls)
     views.build(DATE)
@@ -354,11 +354,26 @@ def test_what_was_answered_is_listed_and_can_be_taken_back(built):
 def test_a_handed_over_day_keeps_what_was_sent(built):
     answer("09:30", "-")
     day = store.load_day(DATE)
-    day["pushed"] = [{"id": "1", "card": "ABC-1", "started": "", "minutes": 30, "comment": ""}]
+    day["pushed"] = [{"id": "1", "card": "ABC-1", "started": at("09:00").isoformat(), "minutes": 30, "comment": ""}]
     store.save_day(DATE, day, quiet=True)
     b = views.build(DATE)
     with pytest.raises(web.Invalid, match="handed over"):
         web.undo(DATE, b, views.day_view(DATE, b)["answers"][0])
+
+
+def test_a_day_sent_to_jira_shows_what_changed_since(built):
+    view = views.day_view(DATE, views.build(DATE))
+    assert [w["sent"] for w in view["worklogs"]] == [None, None] and view["unsent"] == 0  # never sent
+    day = store.load_day(DATE) or views.build(DATE)["day"]
+    day["pushed"] = [{"id": str(i), "card": w["card"], "started": w["start"], "minutes": w["minutes"], "comment": w["comment"]}
+                     for i, w in enumerate(view["worklogs"])]
+    store.save_day(DATE, day, quiet=True)
+    view = views.day_view(DATE, views.build(DATE))
+    assert [w["sent"] for w in view["worklogs"]] == ["keep", "keep"] and view["unsent"] == 0
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2", "comment": "written after the push"})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["card"], w["sent"]) for w in view["worklogs"]] == [("ABC-1", "keep"), ("DEF-2", "update")]
+    assert view["unsent"] == 1 and view["pushed"]
 
 
 @pytest.fixture
@@ -656,6 +671,35 @@ def test_a_part_keeps_its_card_with_a_comment_of_its_own_in_the_cards_worklog(bu
         ("DEF-2", "Daily; 1:1 with TL")]
 
 
+def test_a_card_of_several_tasks_takes_a_comment_of_its_own_until_a_task_says_another(built):
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2", "comment": "Daily"})
+    cut(3, "10:40", "10:50", "DEF-2", comment="1:1 w/ TL")
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": "  Daily and  1:1 "})
+    web.Handler.built.clear()  # kept when the day is built again
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["comment"], w["own"]) for w in view["worklogs"] if w["card"] == "DEF-2"] == [("Daily and 1:1", True)]
+    assert [g["replaced"] for g in view["groups"] if g["task"].startswith("DEF-2")] == [True, True]
+    assert [g["replaced"] for g in view["groups"] if g["task"] == "ABC-1"] == [False]
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2: 1:1 w/ TL", "comment": "1:1 with TL"})  # the last written wins
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["comment"], w["own"]) for w in view["worklogs"] if w["card"] == "DEF-2"] == [("Daily; 1:1 with TL", False)]
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": "both"})
+    web.comment(DATE, views.build(DATE), {"card": "DEF-2", "comment": ""})  # its tasks' comments back
+    assert store.load_day(DATE)["worklog_comments"] == {}
+    with pytest.raises(web.Stale):
+        web.comment(DATE, views.build(DATE), {"card": "XYZ-9", "comment": "not that day"})
+
+
+def test_what_jira_gets_lists_a_cards_tasks_as_its_worklog_gathers_them(built):
+    cut(3, "10:40", "10:50", "DEF-2 fix")  # no colon: still DEF-2's worklog
+    cut(1, "09:00", "09:10", "ABC-1: PR review")
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["card"], w["tasks"]) for w in view["worklogs"]] == [
+        ("ABC-1", ["ABC-1: PR review", "ABC-1"]), ("DEF-2", ["DEF-2", "DEF-2 fix"])]
+    # a task without a comment shows what Jira gets from it
+    assert [g["comment"] for g in view["groups"] if g["task"] == "ABC-1: PR review"] == ["PR review"]
+
+
 def test_a_time_over_several_entries_is_cut_from_each_of_them(built):
     # ABC-1 (agent) 09:00-09:30, the spreadsheet 10:00-10:20 and 11:30-11:45 with no card, DEF-2 10:30-10:50
     assert cut([2, 3], "10:10", "10:40", "XYZ-9") == 2
@@ -689,6 +733,127 @@ def test_a_split_on_a_day_that_changed_is_refused(built):
     for entries in ([{"n": 3, "start": at("08:00").isoformat()}], [{"n": 99, "start": at("10:30").isoformat()}], [{"n": "3"}]):
         with pytest.raises(web.Stale):
             web.split_entry(DATE, views.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
+
+
+def posted(port, path, body):
+    status, _kind, data = call(port, path, "POST", body=body)
+    return status, json.loads(data)
+
+
+def test_undo_puts_the_day_back_as_it_was_before_each_change_the_page_made(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    day = lambda: json.loads(call(server, f"/api/day?date={DATE}")[2])
+    assert day()["undo"] == 0
+    assert call(server, "/api/comment", "POST", body={"date": DATE, "task": "DEF-2", "comment": "Daily"})[0] == 200
+    first = day()["entries"][2]  # DEF-2 10:30-10:50, read again as the page does after a change
+    assert call(server, "/api/resize", "POST", body={"date": DATE, "entries": [{"n": first["n"], "start": first["start"]}],
+                                                     "start": "10:35", "end": "10:50"})[0] == 200
+    view = day()
+    assert view["undo"] == 2 and [g["comment"] for g in view["groups"] if g["task"] == "DEF-2"] == ["Daily"]
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["changed"]) == (200, {"what": "resize", "rule": False})
+    view = day()
+    assert ("DEF-2", "10:30", "10:50") in [(e["task"], e["start"][11:16], e["end"][11:16]) for e in view["entries"]]
+    assert view["undo"] == 1 and store.load_day(DATE)["comments"] == {"DEF-2": "Daily"}
+    call(server, "/api/revert", "POST", body={"date": DATE})  # the first change: there was no day file
+    assert store.load_day(DATE) is None and day()["undo"] == 0
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["error"]) == (400, "nothing to undo on this day")
+
+
+def test_undo_says_when_the_change_it_takes_back_added_a_rule(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    q = next(q for q in json.loads(call(server, f"/api/day?date={DATE}")[2])["questions"] if q["start"][11:16] == "10:00")
+    assert call(server, "/api/answer", "POST", body={"date": DATE, "question": q["id"], "start": q["start"],
+                                                     "task": "TOOL-1", "scope": 0})[0] == 200
+    call(server, f"/api/day?date={DATE}")
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["changed"]) == (200, {"what": "answer", "rule": True})
+
+
+def test_undo_leaves_a_day_changed_elsewhere_since_as_it_is(server, monkeypatch):
+    monkeypatch.setattr(web, "UNDO", {})
+    call(server, f"/api/day?date={DATE}")
+    call(server, "/api/comment", "POST", body={"date": DATE, "task": "DEF-2", "comment": "Daily"})
+    day = store.load_day(DATE)
+    day["comments"]["DEF-2"] = "from the terminal"
+    store.save_day(DATE, day, quiet=True)
+    call(server, f"/api/day?date={DATE}")
+    status, body = posted(server, "/api/revert", {"date": DATE})
+    assert (status, body["error"]) == (400, "the day changed elsewhere since: nothing undone")
+    assert store.load_day(DATE)["comments"] == {"DEF-2": "from the terminal"}
+
+
+def resize(numbers, start, end):
+    """makes entries run from start to end, as the page does: on the day it just read"""
+    b = views.build(DATE)
+    wanted = [{"n": n, "start": b["day"]["entries"][n - 1].start.isoformat()} for n in ([numbers] if isinstance(numbers, int) else numbers)]
+    return web.resize_entries(DATE, b, {"entries": wanted, "start": start, "end": end})
+
+
+def test_a_row_shortened_drops_its_ends_and_stays_so_when_the_day_is_built_again(built):
+    assert resize(3, "10:35", "10:45") == 10  # DEF-2 from 10:30 to 10:50
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:35", "10:45")]
+    web.Handler.built.clear()  # ActivityWatch read again
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:35", "10:45")]
+    answers = views.day_view(DATE, views.build(DATE))["answers"]
+    assert [(a["kind"], a["start"][11:16], a["end"][11:16], a["task"]) for a in answers] == [
+        ("dropped", "10:30", "10:35", "DEF-2"), ("dropped", "10:45", "10:50", "DEF-2")]  # each can be brought back
+
+
+def test_your_row_lengthened_takes_your_time_there_and_adds_the_rest_by_hand(built):
+    # the spreadsheet without a card 10:00-10:20, nothing 10:20-10:30, DEF-2 10:30-10:50
+    assert resize(3, "10:15", "10:50") == 15
+    assert [s for s in spans_now() if "10:00" <= s[1] < "10:50"] == [
+        ("?", "10:00", "10:15"), ("DEF-2", "10:15", "10:20"), ("DEF-2", "10:20", "10:30"), ("DEF-2", "10:30", "10:50")]
+    assert [(e.task, e.source) for e in store.load_day(DATE)["entries"] if e.start == at("10:20")] == [("DEF-2", "manual")]
+    web.Handler.built.clear()
+    assert ("DEF-2", "10:15", "10:20") in spans_now()  # the spreadsheet's part is replayed
+    row = [r for r in views.day_view(DATE, views.build(DATE))["rows"] if r["task"] == "DEF-2"]
+    # what you added has its row: the page tells it apart from what was recorded
+    assert [(r["start"][11:16], r["end"][11:16], r["minutes"], r["name"]) for r in row] == [
+        ("10:15", "10:50", 25, ""), ("10:20", "10:30", 10, "added by you")]
+
+
+def test_an_agents_row_can_only_be_shortened(built):
+    with pytest.raises(web.Invalid, match="an agent's time within 09:00-09:30: it can only be shortened"):
+        resize(1, "08:50", "09:30")
+    assert resize(1, "09:00", "09:20") == 10
+    assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:20")]
+
+
+def test_time_without_a_card_can_only_be_shortened_not_take_the_cards_around_it(built):
+    with pytest.raises(web.Invalid, match="time without a card within 10:00-10:20: it can only be shortened"):
+        resize(2, "10:00", "10:40")  # over DEF-2's 10:30-10:40
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:30", "10:50")]
+    resize(2, "10:05", "10:20")
+    assert [s for s in spans_now() if "10:00" <= s[1] < "10:30"] == [("?", "10:05", "10:20")]
+
+
+def test_time_you_added_is_shortened_or_lengthened_as_it_is(built):
+    web.add_time(DATE, views.build(DATE), {"task": "MAN-1", "start": "14:00", "end": "15:00"})
+    n = [e["n"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["task"] == "MAN-1"][0]
+    resize(n, "14:30", "15:30")
+    assert [s for s in spans_now() if s[0] == "MAN-1"] == [("MAN-1", "14:30", "15:30")]
+    assert store.load_day(DATE)["overrides"] == []  # nothing to replay: it isn't ActivityWatch's
+
+
+def test_the_page_tells_the_time_you_changed_from_what_was_recorded(built):
+    resize(3, "10:15", "10:45")  # DEF-2 10:30-10:50: the spreadsheet's 10:15-10:20, 10:20-10:30 added, 10:45-10:50 dropped
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(e["task"], e["start"][11:16], e["source"], e["given"]) for e in view["entries"] if e["task"] == "DEF-2"] == [
+        ("DEF-2", "10:15", "auto", True), ("DEF-2", "10:20", "manual", False), ("DEF-2", "10:30", "auto", False)]
+    assert [(a["kind"], a["start"][11:16], a["end"][11:16], a["lane"]) for a in view["answers"]] == [
+        ("card", "10:15", "10:20", "you"), ("added", "10:20", "10:30", "you"), ("dropped", "10:45", "10:50", "you")]
+
+
+@pytest.mark.parametrize("numbers, start, end, error", [
+    (3, "10:45", "10:40", "an end after the start"), ([1, 3], "09:00", "10:50", "entries of one card and lane"),
+    (3, "10:3", "10:40", "start as HH:MM")])
+def test_a_resize_that_makes_no_sense_changes_nothing(built, numbers, start, end, error):
+    with pytest.raises(web.Invalid, match=error):
+        resize(numbers, start, end)
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None
 
 
 def merge_events():

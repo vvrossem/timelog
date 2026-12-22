@@ -287,7 +287,14 @@ async function showEntry(n) {
   if (panel.mode !== "entry" || panel.n !== n) return;
   body.lastChild.remove();
   const head = el("div", { class: "detail-head" });
-  head.append(taskChip(entry.task, e?.kind), el("span", { class: "dim" }, `#${entry.n} · ${hhmm(entry.start)}-${hhmm(entry.end)} · ${entry.minutes} min`));
+  const about = el("span", { class: "dim" }, `#${entry.n} · `);
+  if (e) {
+    about.append(spanField(e.start, e.end, (start) => `span:entry:${e.lane}:${e.task}:${start}`, () => entriesNumbered([e.n]), `${cardName(e.task)}, ${e.lane}`),
+                 document.createTextNode(` · ${entry.minutes} min`));
+    head.append(cardField(e.task, e.kind, "entry", () => entriesNumbered([e.n]), { label: `${cardName(e.task)} ${hhmm(e.start)}-${hhmm(e.end)}` }), about);
+  } else {
+    head.append(taskChip(entry.task, undefined), el("span", { class: "dim" }, `#${entry.n} · ${hhmm(entry.start)}-${hhmm(entry.end)} · ${entry.minutes} min`));
+  }
   body.append(head);
   const list = el("ul", { class: "pieces" });
   for (const p of entry.pieces) {
@@ -320,7 +327,7 @@ async function showEntry(n) {
     }
   }
   const g = groupOf(entry.task);
-  if (g) body.append(commentBlock(g, () => showEntry(n)));
+  if (g) body.append(commentBlock(g));
   const wrap = el("div", { class: "form" });
   wrap.append(el("h3", { class: "sub" }, entry.task === "?" ? "Its card" : "Change its card"));
   wrap.append(editForm([e], entry.scopes, entry.task === "?" ? "" : entry.task).form);

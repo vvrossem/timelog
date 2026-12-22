@@ -149,9 +149,13 @@ Its comment is the first that applies:
 |---|---|
 | you wrote one | yours |
 | you posted a review on GitHub that day, or the task is a PR review | `PR review of shop_odoo#412` |
-| an agent was asked to review the card, no PR found | `Review: ` and the Jira summary |
+| an agent was asked to review the card, no PR found | `Review: ` and its agent sessions' titles |
 | the tooling or admin card | its agent sessions' titles and the rules' `comment`, else your last comment, else none: a window's title says where you were, not what you did |
-| any other card | your last comment for it (30 days back), else its Jira summary, with its PRs |
+| any other card | your last comment for it (30 days back), else its agent sessions' titles and the rules' `comment`, with its PRs. Not its Jira title: Jira shows the worklog on the card |
+
+A card split into tasks (a part given its own comment) gets their comments joined. In
+`timelog serve`, *What Jira gets* shows that joined text as one comment: what you write there is
+the card's own and replaces the join, until you change one of its tasks' comments again.
 
 A comment you didn't write is rebuilt with the day, so it follows the day's PRs until you write
 one. The review shows each card's comment with when its time was and its largest windows, so you
@@ -169,6 +173,9 @@ stretch of 15 minutes or more, such as an agent that went on after the push. Onl
 asked about. You can still change anything in the editor (`timelog 16.11 --edit`), and the push
 updates only what changed. `timelog day 16.11 --rebuild` builds it again anyway, and lists what changes per
 card against what you pushed.
+
+In `timelog serve`, a pushed day you change says how many worklogs differ from what was sent, and
+*What Jira gets* marks them, until you send them.
 
 ## Compared with the Timesheet Assistant
 

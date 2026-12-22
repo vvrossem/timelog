@@ -134,10 +134,43 @@ async function load(date, keep = false) {
   return true;
 }
 
+// after a change made where it shows: the day read again, the panel showing what it showed (a card
+// `moved` to another, that one), and the focus back on the field changed (`key`, see edit.js), unless
+// another was opened meanwhile
+async function refresh(key, moved = null) {
+  const before = panel;
+  const row = before.mode === "row" ? rowOf(before.id) : null;
+  const entry = before.mode === "entry" ? view.entries.find((e) => e.n === before.n) : null;
+  const question = before.mode === "question" ? current() : null;
+  if (!(await load(view.date, true))) return false;
+  const task = before.mode === "group" && moved?.from === before.task ? moved.to : before.task;
+  if (before.mode === "group" && groupOf(task)) showGroup(task);
+  else if (row) {
+    const there = view.rows.filter((r) => r.lane === row.lane && overlaps(r, row));
+    const again = there.find((r) => r.task === row.task) || there[0];
+    if (again && again.question === null) await showRow(again.id);
+    else if (again) showQuestion(again.question);
+  } else if (entry) {
+    const again = view.entries.find((e) => e.lane === entry.lane && overlaps(e, entry));
+    if (again) await showEntry(again.n);
+  } else if (question) {
+    const again = view.questions.find((q) => overlaps(q, question));
+    if (again) showQuestion(again.id);
+  }
+  if (key && !fieldNext && (!fieldOpen || fieldOpen.key === fieldSaving)) fieldNode(key)?.focus();
+  return true;
+}
+
 function render() {
   $("day-label").textContent = view.label;
   document.title = "timelog · " + view.label;
   $("pushed").hidden = !view.pushed;
+  $("undo-change").hidden = !view.undo;
+  $("undo-change").title = `Take back the last change made here (Ctrl+Z): ${view.undo} can be`;
+  // sent, then changed: Jira has the worklogs as they were
+  $("pushed").textContent = view.unsent ? `handed over · ${view.unsent} change${view.unsent > 1 ? "s" : ""} not sent` : "handed over";
+  $("pushed").classList.toggle("unsent", view.unsent > 0);
+  $("pushed").title = view.unsent ? "Changed since it was sent: Send to Jira updates it" : "";
   $("next").disabled = view.date >= view.today;
   $("date").max = view.today;
   drawPending();
@@ -192,6 +225,15 @@ function groupOf(task) {
 
 function entriesOfGroup(g) {
   return g.rows.flatMap((id) => rowOf(id).entries);
+}
+
+// the entries numbered so, as the day has them now
+function entriesNumbered(numbers) {
+  return numbers.map((n) => view.entries.find((e) => e.n === n)).filter(Boolean);
+}
+
+function cardName(task) {
+  return task === "?" || task.startsWith("? ") ? "no card" : task;
 }
 
 function isSelected(n) {

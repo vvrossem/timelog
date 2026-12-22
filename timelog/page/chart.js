@@ -33,7 +33,12 @@ function positionChartTooltip(x, y) {
 }
 
 function sourceLabel(entry) {
-  return entry.source === "manual" ? "manually added" : "no activity sources";
+  return entry.source === "manual" ? "added by you" : "no activity sources";
+}
+
+// what you changed of an entry, as the chart marks it
+function changeLabel(entry) {
+  return entry.source === "manual" ? "added by you" : entry.given ? "card given by you" : "";
 }
 
 function showChartTooltip(entry, event, target) {
@@ -45,6 +50,10 @@ function showChartTooltip(entry, event, target) {
     el("span", { class: "dim" }, `${hhmm(entry.start)}-${hhmm(entry.end)} · ${entry.minutes} min`),
     el("span", { class: "dim" }, `${entry.lane} · ${source}`),
   );
+  if (entry.given) {
+    tooltip.append(el("span", { class: "dim" }, "Card given by you"));
+    label += ", card given by you";
+  }
   if (entry.comment) {
     tooltip.append(el("span", { class: "dim" }, `Comment: ${entry.comment}`));
     label += `, comment: ${entry.comment}`;
@@ -77,6 +86,12 @@ function drawChart() {
   const rows = view.lanes.filter((lane) => lane === "you" || view.entries.some((e) => e.lane === lane && inRange(e)));
   const height = top + rows.length * (rowH + rowGap);
   const svg = el("svg:svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "The day's lanes" });
+  // time you added: stripes over the bar
+  const defs = el("svg:defs");
+  const hatch = el("svg:pattern", { id: "added-hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+  hatch.append(el("svg:rect", { width: 2.5, height: 6, class: "hatch" }));
+  defs.append(hatch);
+  svg.append(defs);
   svg.append(el("svg:rect", { x: labelW, y: 0, width: inner, height, class: "plot", style: "fill: transparent" }));
   const { out, label } = ticks(start, end, inner);
   for (const t of out) {
@@ -118,11 +133,26 @@ function drawChart() {
         svg.append(r);
       }
     }
+    // time you dropped from this lane: where it was, a dashed outline
+    for (const a of view.answers.filter((a) => a.kind === "dropped" && (a.lane || "you") === lane && inRange(a))) {
+      const ghost = el("svg:rect", { x: x(a.start) + 0.75, y: y + 2.75, width: Math.max(x(a.end) - x(a.start) - 1.5, 1), height: rowH - 5.5,
+                                     rx: 3, class: "dropped", "pointer-events": "none", "aria-hidden": "true" });
+      ghost.append(el("svg:title", {}, `dropped by you ${hhmm(a.start)}-${hhmm(a.end)}`));
+      svg.append(ghost);
+    }
     for (const e of view.entries.filter((e) => e.lane === lane && inRange(e))) {
       const r = el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
                                  class: "bar" + (faded(e.kind) ? " faded" : ""), role: "button", tabindex: 0,
                                  style: `fill: var(${COLORS[e.kind]})`, "data-n": e.n,
                                  "aria-label": `${e.task}, ${e.lane}, ${hhmm(e.start)}-${hhmm(e.end)}, ${e.minutes} min, ${e.sources || sourceLabel(e)}` });
+      const marks = [];
+      if (e.source === "manual") {
+        marks.push(el("svg:rect", { x: x(e.start), y: y + 2, width: Math.max(x(e.end) - x(e.start), 2), height: rowH - 4, rx: 3,
+                                    fill: "url(#added-hatch)", class: "added" + (faded(e.kind) ? " faded" : ""), "pointer-events": "none" }));
+      } else if (e.given && x(e.end) - x(e.start) >= 8) {
+        marks.push(el("svg:circle", { cx: x(e.start) + 5, cy: y + 7, r: 2.5, class: "given" + (faded(e.kind) ? " faded" : ""),
+                                      "pointer-events": "none" }));
+      }
       r.addEventListener("pointerenter", (ev) => showChartTooltip(e, ev, r));
       r.addEventListener("pointermove", (ev) => positionChartTooltip(ev.clientX, ev.clientY));
       r.addEventListener("pointerleave", hideChartTooltip);
@@ -136,7 +166,7 @@ function drawChart() {
           pickEntry(ev, e.n);
         }
       });
-      svg.append(r);
+      svg.append(r, ...marks);
     }
   });
   const pointX = (ev) => ev.clientX - svg.getBoundingClientRect().left;

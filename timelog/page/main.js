@@ -102,6 +102,16 @@ $("show-all").addEventListener("click", () => { focus.clear(); drawFilters(); })
 }
 
 $("add-time").addEventListener("click", () => view && showAddTime());
+$("undo-change").addEventListener("click", () => view && undoChange());
+// pressed, it doesn't take the focus: leaving the field open would save it
+$("undo-change").addEventListener("mousedown", (ev) => ev.preventDefault());
+// Ctrl+Z outside a field: the last change made here taken back; in a field, the field's own undo
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.key.toLowerCase() !== "z" || !view?.undo) return;
+  if (ev.target instanceof Element && ev.target.closest("input, textarea, select, [contenteditable]")) return;
+  ev.preventDefault();
+  undoChange();
+});
 $("prev").addEventListener("click", () => view && load(shiftDate(view.date, -1)));
 $("next").addEventListener("click", () => view && load(shiftDate(view.date, 1)));
 $("today").addEventListener("click", () => load(isoDate(new Date())));

@@ -174,7 +174,7 @@ function showSelection() {
               el("span", { class: "dim" }, fmt(rows.reduce((sum, r) => sum + r.minutes, 0))));
   body.append(head, tools);
   const list = el("ul", { class: "rows" });
-  list.append(...rows.map(rowButton));
+  list.append(...rows.map((r) => rowButton(r, "picked")));
   body.append(list);
   const numbers = new Set(rows.flatMap((r) => r.entries));
   const entries = view.entries.filter((e) => numbers.has(e.n)).sort((a, b) => a.start.localeCompare(b.start));
@@ -338,7 +338,7 @@ async function loadPending() {
 
 function drawPending() {
   const late = view && pendingDays.some((d) => d.date === view.date && d.late !== null);  // sent, then more work
-  for (const id of ["push-open", "push-open-2"]) $(id).textContent = view?.pushed && !late ? "Jira…" : "Send to Jira…";
+  for (const id of ["push-open", "push-open-2"]) $(id).textContent = view?.pushed && !late && !view.unsent ? "Jira…" : "Send to Jira…";
   const bar = $("pending");
   bar.hidden = !pendingDays.length;
   if (!pendingDays.length) return;
@@ -353,6 +353,30 @@ function drawPending() {
     bar.append(button);
   }
   bar.append(el("span", { class: "dim" }, "oldest first: an answer helps the days after it"));
+}
+
+// what each change made here is, as Undo names it
+const CHANGES = { comment: "a comment", set: "a card change", resize: "a time change", split: "a part given a card", add: "time added",
+                  answer: "an answer", "answer-many": "answers", merge: "a merge", unmerge: "an unmerge", undo: "a change taken back" };
+
+// the last change made here taken back: the day file as it was before it
+async function undoChange() {
+  // a field open: what it holds is given up first (Escape), and that is the undo when it was changed
+  if (fieldSaving) return;
+  if (fieldOpen) {
+    const typed = fieldOpen.dirty();
+    fieldOpen.close(true);
+    if (typed) return status("What you typed is given up: Undo again takes back the last change saved");
+  }
+  const done = await post("/api/revert", {});
+  if (done.error) return status(done.error, true);
+  if (done.stale) return;
+  const what = CHANGES[done.body.changed.what] || "the last change";
+  // a rule it added stays, and gives the card again: Settings lists it
+  const rule = done.body.changed.rule ? ". The rule it added still gives that card: remove it in Settings" : "";
+  saved = { text: `undone: ${what}${rule}`, locate: null };
+  loadPending();
+  if (await refresh()) status("Undone: " + what + rule);
 }
 
 function showNothing() {

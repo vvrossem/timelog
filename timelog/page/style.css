@@ -67,6 +67,15 @@ button.badge.todo { color: var(--text); border-color: var(--todo); background: c
 .chart rect.selected { stroke: var(--select); stroke-width: 2; }
 .chart rect.gapmark.selected { stroke: var(--todo); stroke-width: 2.5; stroke-dasharray: none; }
 .chart .faded { opacity: .15; }
+/* what you changed: time added striped, dropped outlined where it was, a card you gave dotted */
+.chart .hatch { fill: var(--surface); fill-opacity: .55; }
+.chart rect.dropped { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chart circle.given { fill: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 16px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+.legend .added::before { background: repeating-linear-gradient(45deg, var(--work) 0 3px, color-mix(in srgb, var(--work) 45%, var(--surface)) 3px 6px); }
+.legend .dropped::before { border: 1.5px dashed var(--muted); }
+.legend .given::before { background: radial-gradient(circle at 5px 5px, var(--surface) 2.5px, var(--work) 3px); }
 .chart-tooltip { position: fixed; z-index: 20; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border);
   border-radius: 6px; background: var(--surface); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .18);
   font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
@@ -135,6 +144,19 @@ header button.primary { margin-left: 4px; }
 .group-head, .row { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 8px; padding: 6px 8px;
   border-radius: 6px; cursor: pointer; align-items: baseline; }
 .group-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.group-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px; }
+.group-head.rest { grid-template-columns: minmax(0, 1fr) auto; }
+/* a card or a time changed in place (edit.js) */
+:is(.card-field, .span-field) { all: unset; box-sizing: border-box; padding: 3px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.span-field { font-size: 13px; font-variant-numeric: tabular-nums; }
+:is(.card-field, .span-field):hover { background: var(--hover); }
+:is(.card-field, .span-field):focus-visible { outline: 2px solid var(--agent); }
+.field-edit { position: relative; padding: 2px 0; }
+.field-edit input { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 6px; }
+.card-edit input { width: 16em; }
+.span-pair { display: inline-flex; gap: 4px; align-items: center; }
+.field-edit .error:empty { display: none; }
 .group-head .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .group-head .time { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-head .time .dim { font-weight: 400; margin-left: 6px; }
@@ -145,16 +167,24 @@ header button.primary { margin-left: 4px; }
 :is(.group, .panel-comment, .worklog-comment) .comment:focus-visible { outline: 2px solid var(--agent); }
 :is(.group, .panel-comment, .worklog-comment) .comment.none { color: var(--muted); font-size: 13px; text-decoration: underline dotted; }
 :is(.group, .panel-comment, .worklog-comment) .comment-edit { padding: 2px 8px 6px; }
+:is(.group, .panel-comment) .comment.replaced { text-decoration: line-through; color: var(--muted); }
+/* a value changed where it shows (edit.js): a pencil says so, clearer under the pointer or the focus */
+.editable::after { content: "✎"; margin-left: 6px; font-style: normal; color: var(--muted); opacity: .5; }
+.editable:hover::after, .editable:focus-visible::after { opacity: 1; color: var(--text); }
+.comment.default.editable::before { content: "suggested · "; font-size: 12px; font-style: normal; }
+.comment.default.joined.editable::before { content: "from its tasks · "; }
 .comment-edit textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; resize: vertical; }
 .comment-edit .actions { margin-top: 6px; }
 .group.todo .group-head { cursor: default; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .pick { width: 16px; height: 16px; margin: 0; accent-color: var(--agent); cursor: pointer; }
-.rows > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; }
+.rows > li { display: grid; grid-template-columns: 24px 112px minmax(0, 1fr); align-items: center; }
 .rows > li > .pick { justify-self: center; }
-.rows > li > .row { grid-column: 2; }
-.row { grid-template-columns: 96px 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
+.rows > li > .row { grid-column: 3; }
+.rows > li > :is(.span-field, .span-edit) { grid-column: 2; }
+.rows > li:has(> .span-edit) { grid-template-columns: 24px auto minmax(0, 1fr); }  /* the row stays on its line */
+.row { grid-template-columns: 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
 .row .when, .row .m { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .m { text-align: right; color: var(--muted); }
 .row .lane { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
@@ -176,9 +206,9 @@ header button.primary { margin-left: 4px; }
 .selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
-#detail .row { grid-template-columns: 96px minmax(0, 1fr) 44px; }
+#detail .row { grid-template-columns: minmax(0, 1fr) 44px; }
 #detail .row .name { display: none; }
-@media (max-width: 600px) { .row { grid-template-columns: 90px minmax(0, 1fr) 40px; } .row .lane { display: none; } }
+@media (max-width: 600px) { .row { grid-template-columns: minmax(0, 1fr) 40px; } .row .lane { display: none; } }
 
 /* to answer, answered */
 .asked { list-style: none; margin: 0; padding: 0; }
@@ -279,3 +309,8 @@ body.settings-mode #settings-label { display: inline; }
 body.settings-mode #day-label, body.settings-mode #pushed, body.settings-mode #todo-badge, body.settings-mode #push-open,
 body.settings-mode #prev, body.settings-mode #date, body.settings-mode #next, body.settings-mode #today, body.settings-mode #reload { display: none; }
 #settings-open[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
+.badge.unsent { color: color-mix(in srgb, var(--todo) 55%, var(--text)); border-color: var(--todo); }
+#worklogs .unsent-tag { display: block; margin-top: 2px; font-size: 12px; color: color-mix(in srgb, var(--todo) 55%, var(--text)); }
+:is(.card-field, .span-field).editable::after { opacity: 0; }
+:is(.card-field, .span-field).editable:is(:hover, :focus-visible)::after { opacity: 1; }
+.card-edit .picks { min-width: 28em; }

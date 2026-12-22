@@ -6,6 +6,7 @@ import datetime as dt
 import http.server
 import importlib.resources
 import json
+import os
 import re
 import threading
 import time
@@ -287,6 +288,23 @@ def split_entry(date, built, body):
     return cut
 
 
+def resize_entries(date, built, body):
+    """makes entries, as `entries` lists them like /api/set does, run from `start` to `end` (HH:MM), as
+    daily.resize does. Returns how many minutes it dropped and added"""
+    day = built["day"]
+    wanted = body.get("entries")
+    if not isinstance(wanted, list) or not wanted:
+        raise Invalid("no entry")
+    numbers = [picked_entry(day, item) for item in wanted]
+    start, end = time_of(date, body, "start"), time_of(date, body, "end")
+    try:
+        dropped, added = daily.resize(day, numbers, start, end)
+    except ValueError as e:
+        raise Invalid(str(e))
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return dropped + added
+
+
 def card_or_open(body):
     """the card of an answer, as card_of reads it, or `?`: no card yet"""
     if str(body.get("task", "")).strip() == config.UNATTRIBUTED:
@@ -296,14 +314,23 @@ def card_or_open(body):
 
 def comment(date, built, body):
     """the worklog comment of a task, as `set --comment` sets it: one line; empty, the suggested one
-    comes back"""
+    comes back. With `card` instead of `task`, the card's own: its worklog's whatever its tasks say;
+    empty, its tasks' again"""
     day = built["day"]
-    task, text = body.get("task"), body.get("comment")
+    task, card, text = body.get("task"), body.get("card"), body.get("comment")
     if not isinstance(text, str) or len(text) > 2000:
         raise Invalid("a comment of 2000 characters at most")
+    text = " ".join(text.split())
+    if card is not None:
+        cards = model.card_regex()
+        if card not in {jira.card_of_task(e.task, cards) for e in day["entries"] if not model.is_unattributed(e.task)}:
+            raise Stale(CHANGED)
+        daily.correct(day, {}, set(), worklog_comments={card: text})
+        answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+        return 1
     if task not in {e.task for e in day["entries"]}:
         raise Stale(CHANGED)
-    daily.correct(day, {}, set(), comments={task: " ".join(text.split())})
+    daily.correct(day, {}, set(), comments={task: text})
     answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
     return 1
 
@@ -346,6 +373,42 @@ def entered(date, built, body):
     return len(lines)
 
 
+# the day file as it was before each change the page made, per day, the last one last: (before, after,
+# what), the file's bytes or None when there was none. Kept while the server runs; a push forgets them,
+# since what Jira got can't be taken back
+UNDO = {}
+NOT_UNDONE = ("/api/settings/", "/api/push", "/api/entered", "/api/revert")
+
+
+def day_bytes(date):
+    try:
+        with open(store.day_path(date), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def revert(date, built, body):
+    """puts the day file back as it was before the last change the page made, once it's still as that
+    change left it: a change made elsewhere since (the terminal) isn't overwritten. A rule it added stays.
+    Returns what it took back, and whether it added a rule, which gives the card again"""
+    done = UNDO.get(date)
+    if not done:
+        raise Invalid("nothing to undo on this day")
+    before, after, what, rule = done[-1]
+    if day_bytes(date) != after:
+        UNDO.pop(date)
+        raise Invalid("the day changed elsewhere since: nothing undone")
+    store.backup_day(date)
+    if before is None:
+        os.remove(store.day_path(date))
+    else:
+        with open(store.day_path(date), "wb") as f:
+            f.write(before)
+    done.pop()
+    return {"what": what, "rule": rule}
+
+
 def undo(date, built, body):
     """takes back a break, so that its stretch is asked about again, or a drop, so that its entry
     comes back as it was"""
@@ -379,7 +442,7 @@ def date_of(query):
     return date.isoformat()
 
 
-SCRIPTS = ("core", "chart", "lists", "settings", "panel", "answer", "details", "main")  # in index.html's order
+SCRIPTS = ("core", "chart", "lists", "settings", "panel", "answer", "edit", "details", "main")  # in index.html's order
 PAGE_ASSETS = {
     **{f"/assets/{name}.js": (f"{name}.js", "text/javascript") for name in SCRIPTS},
     "/assets/style.css": ("style.css", "text/css"),
@@ -444,7 +507,7 @@ def row_asked(date, built, query):
 
 
 DAY_VIEWS = {  # view(date, the day built, query), under busy()
-    "/api/day": lambda date, built, query: views.day_view(date, built),
+    "/api/day": lambda date, built, query: {**views.day_view(date, built), "undo": len(UNDO.get(date, []))},
     "/api/entry": entry_asked,
     "/api/plan": lambda date, built, query: views.plan_view(date, built),
     "/api/card": card_asked,
@@ -549,8 +612,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with self.busy():
                 if date not in self.built:
                     raise Stale(CHANGED)
+                undoable = not path.startswith(NOT_UNDONE)
+                before = day_bytes(date)
                 with style.working("saving"):
                     count = ACTIONS[path](date, self.built[date], body)
+                after = day_bytes(date)
+                if path in ("/api/push", "/api/entered"):
+                    UNDO.pop(date, None)
+                elif undoable and after != before:
+                    UNDO.setdefault(date, []).append((before, after, path.removeprefix("/api/"),
+                                                      body.get("scope") is not None))
                 self.built.clear()  # rebuilt with the answer on the next read
             return self.send(200, {"changed": count})
         except Stale as e:
@@ -591,7 +662,7 @@ ACTIONS = {"/api/settings/cards": settings_action(settings.set_cards),
            "/api/settings/folder": settings_action(settings.set_folder),
            "/api/settings/rule": settings_action(settings.set_rule),
            "/api/settings/default": settings_action(settings.set_default),
-           "/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
+           "/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/resize": resize_entries, "/api/revert": revert, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 

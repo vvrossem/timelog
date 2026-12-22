@@ -20,6 +20,7 @@ try {
     <span id="pushed" class="badge" hidden>handed over</span>
     <button id="todo-badge" class="badge todo" hidden></button>
     <button id="push-open" class="primary" hidden>Send to Jira…</button>
+    <button id="undo-change" type="button" hidden>Undo</button>
     <div class="nav">
         <select id="theme" aria-label="Theme" title="Light or dark: auto follows the system">
           <option value="auto">Theme: auto</option><option value="light">Theme: light</option><option value="dark">Theme: dark</option>
@@ -59,6 +60,7 @@ try {
       <div class="zoom"><span id="range"></span><button id="zoom-out" disabled>Whole day</button></div>
     </div>
     <div class="chart" id="chart"></div>
+    <div class="legend" aria-label="What you changed"><span class="added">added by you</span><span class="dropped">dropped by you</span><span class="given">card given by you</span></div>
     <p class="hint">Scroll to zoom around the pointer, or drag to select a range. Double-click for the whole day. Hover an event for details; click it, or focus it and press Enter or Space, to inspect it. Use the checkboxes beside rows and stretches to select them; Ctrl/Cmd+click also toggles a row, and Shift+click selects a range in a list. Press Escape to clear the selection. Click categories to highlight them.</p>
   </section>
 
@@ -110,6 +112,7 @@ try {
 <script src="/assets/settings.js" defer></script>
 <script src="/assets/panel.js" defer></script>
 <script src="/assets/answer.js" defer></script>
+<script src="/assets/edit.js" defer></script>
 <script src="/assets/details.js" defer></script>
 <script src="/assets/main.js" defer></script>
 </body>

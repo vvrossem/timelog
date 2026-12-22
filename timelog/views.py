@@ -7,6 +7,7 @@ import glob
 import io
 import os
 import threading
+from collections import defaultdict
 
 from . import answering
 from . import cli
@@ -15,6 +16,7 @@ from . import daily
 from . import jira
 from . import jira_rest
 from . import model
+from . import push
 from . import sources
 from . import strip
 from . import style
@@ -137,8 +139,9 @@ def cards_view(date, day, rows):
         lines = sync.day_worklogs(day, [e for e in day["entries"] if e.task == task], model.card_regex())
         out.append({"task": task, "summary": known.get(jira.card_of_task(task, model.card_regex()), {}).get("summary", ""),
                     "minutes": sum(r["minutes"] for r in mine), "jira": sum(w.minutes for w in lines),
-                    "comment": daily.comment_of(day, task) or "", "default": task not in day["comments"],
+                    "comment": sync.task_comment(day, task), "default": task not in day["comments"],
                     "suggested": day.get("defaults", {}).get(task, ""),
+                    "replaced": jira.card_of_task(task, model.card_regex()) in day.get("worklog_comments", {}),
                     "rows": [r["id"] for r in mine]})
     return out
 
@@ -157,6 +160,15 @@ def answers_of(day):
     return sorted(out, key=lambda a: a["start"])
 
 
+def given_by_you(day, entry):
+    """whether you gave a recorded entry its card: an answer, a card changed or a row lengthened over it"""
+    lane = model.lane_of(entry.streams)
+    return entry.source == "auto" and any(
+        o["to"] == entry.task and o.get("lane", lane) == lane
+        and dt.datetime.fromisoformat(o["start"]) < entry.end and entry.start < dt.datetime.fromisoformat(o["end"])
+        for o in day.get("overrides", []))
+
+
 def day_view(date, built):
     """the day as the page draws it: entries numbered as `show` numbers them, per lane, and the
     questions"""
@@ -170,9 +182,17 @@ def day_view(date, built):
     agents = sorted((lane for lane in first_start if lane != "you"), key=lambda lane: (first_start[lane], lane))
     bounds = strip.bounds([e for _n, e in shown], gaps)
     lines = sync.day_worklogs(day, [e for _n, e in shown if not model.is_unattributed(e.task)], model.card_regex())
-    worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment}
+    own = day.get("worklog_comments", {})
+    # a day sent to Jira: what changed since, as the push would see it from what it sent
+    plan = push.plan(lines, day["pushed"], None) if day.get("pushed") else []
+    sent = {(x.card, x.started): x.action for x in plan}
+    tasks = defaultdict(dict)  # a card's tasks, as its worklog gathers them
+    for _n, e in shown:
+        tasks[jira.card_of_task(e.task, model.card_regex())][e.task] = None
+    worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment,
+                 "own": w.card in own, "sent": sent.get((w.card, w.started)), "tasks": list(tasks[w.card])}
                 for w in lines]
-    sent = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
+    total = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
     rows = rows_view(day, built["named"], built["asked"])
     return {
         "date": date,
@@ -182,6 +202,7 @@ def day_view(date, built):
         "lanes": ["you", *agents],
         "entries": [{**span(e.start, e.end), "n": n, "task": e.task, "minutes": daily.minutes(e),
                      "lane": model.lane_of(e.streams), "kind": kind_of(e), "source": e.source,
+                     "given": given_by_you(day, e),
                      "sources": cli.sources_of(e),
                      "comment": daily.comment_of(day, e.task) or "", "default": e.task not in day["comments"]}
                     for n, e in shown],
@@ -190,10 +211,11 @@ def day_view(date, built):
                  for a, b in gaps],  # the review asks from the minute
         "away": [span(a, b) for a, b in strip.away_spans(entries, events)],
         "totals": [{"what": what, "time": time, "about": about}
-                   for what, time, about in daily.logged_rows([e for _n, e in shown], sent)],
+                   for what, time, about in daily.logged_rows([e for _n, e in shown], total)],
         "worklogs": worklogs,
         "notes": list(notes),
         "pushed": daily.handed_over(day),
+        "unsent": sum(1 for x in plan if x.action in ("add", "update", "delete")),
         "questions": [question_view(i, row, q) for i, (row, q) in enumerate(built["asked"])],
         "rows": rows,
         "groups": cards_view(date, day, rows),

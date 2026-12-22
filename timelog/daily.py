@@ -161,9 +161,9 @@ def asked_to_review(events, card):
 
 
 def what_was_done(task, entries, events):
-    """for a card that only says which kind of work it is (tooling, admin): the titles of its agent
-    sessions, then the comments of the rules its pieces matched however short. Not your windows'
-    titles: they say where you were, not what you did"""
+    """what was done on a card: the titles of its agent sessions, then the comments of the rules its
+    pieces matched however short. Not your windows' titles: they say where you were, not what you
+    did"""
     sessions, yours = defaultdict(list), defaultdict(list)
     for entry in (e for e in entries if e.task == task):
         for (stream, label), spans in entry_spans(entry, entries, events)[0].items():
@@ -181,10 +181,11 @@ def what_was_done(task, entries, events):
 
 
 def default_comment(task, events, date, cards, reviews=None, entries=(), earlier=None):
-    """what a worklog says when nobody wrote its comment: the card's Jira summary and its PRs, or
-    the PRs reviewed: those you reviewed on GitHub that day, whatever the session's prompts named;
-    a card an agent was asked to review without a PR reviewed on GitHub: "Review: " and its summary.
-    `earlier`: {card: the comment you wrote last time}, used over the summary"""
+    """what a worklog says when nobody wrote its comment: what was done on the card (its agent
+    sessions' titles) and its PRs, or the PRs reviewed: those you reviewed on GitHub that day,
+    whatever the session's prompts named; a card an agent was asked to review without a PR reviewed
+    on GitHub: "Review: " and what was done. Not the card's Jira title: Jira shows the worklog on the
+    card already. `earlier`: {card: the comment you wrote last time}, used over what was done"""
     if model.is_unattributed(task):
         return None
     prs = [ref.split("/", 1)[1] for ref in card_refs(events, task, cards)[0]]
@@ -192,14 +193,13 @@ def default_comment(task, events, date, cards, reviews=None, entries=(), earlier
     if task.endswith(": PR review") or mine:
         prs = mine + [p for p in prs if p not in mine] if task.endswith(": PR review") else mine
         return f"PR review of {', '.join(prs)}" if prs else "PR review"
-    known = (jira.load(date) or {"known": {}})["known"].get(jira.card_of_task(task, cards), {})
-    summary = known.get("summary", "")
+    done = what_was_done(task, entries, events)
     if asked_to_review(events, jira.card_of_task(task, cards)):
-        return f"Review: {summary}" if summary else "Review"
+        return f"Review: {done}" if done else "Review"
     last = (earlier or {}).get(jira.card_of_task(task, cards))
     if jira.card_of_task(task, cards) in {config.TRACKER.get("tooling_card"), config.TRACKER.get("admin_card")}:
-        return what_was_done(task, entries, events) or last or None  # its summary never changes
-    head = last or summary
+        return done or last or None  # what was done that day, over a comment about another day's
+    head = last or done or ""
     named = set(re.findall(r"[\w.-]+#\d+", head))
     return ", ".join(p for p in (head, *(p for p in prs if p not in named)) if p) or None
 
@@ -333,9 +333,11 @@ def counted_elsewhere(event, own, others):
                for start, end, streams in others.get(event.card, ()))
 
 
-def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=()):
+def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=(), worklog_comments=None):
     """applies corrections to the day: entry N (from 1) renamed or dropped, a task renamed, comments
-    set ("" removes one), manual entries added, gaps (start, end) said to be breaks"""
+    set ("" removes one), manual entries added, gaps (start, end) said to be breaks; `worklog_comments`,
+    a card's own comment ("" removes it). A task's comment set takes its card's own away: the last
+    one written is what Jira gets"""
     tasks, new = tasks or {}, []
     overrides = list(day.get("overrides", []))
     for i, e in enumerate(day["entries"], 1):
@@ -348,12 +350,20 @@ def correct(day, renames, drops, tasks=None, comments=None, added=(), breaks=())
     day_renames = {old: tasks.get(new_, new_) for old, new_ in day.get("renames", {}).items()}
     day_renames.update({old: new_ for old, new_ in tasks.items() if old not in day_renames.values()})
     day_comments = {tasks.get(t, t): c for t, c in day["comments"].items()}
+    own = dict(day.get("worklog_comments", {}))
+    cards = model.card_regex()
     for task, text in (comments or {}).items():
+        own.pop(jira.card_of_task(task, cards), None)
         if text:
             day_comments[task] = text
         else:
             day_comments.pop(task, None)
-    day.update(entries=timeline.normalize(new + list(added)), comments=day_comments, renames=day_renames,
+    for card, text in (worklog_comments or {}).items():
+        if text:
+            own[card] = text
+        else:
+            own.pop(card, None)
+    day.update(entries=timeline.normalize(new + list(added)), comments=day_comments, worklog_comments=own, renames=day_renames,
                overrides=overrides, breaks=day.get("breaks", []) + [[s.isoformat(), e.isoformat()] for s, e in breaks])
 
 
@@ -382,6 +392,59 @@ def split(day, numbers, start, end, task):
     kept = [e for e in day["entries"] if not any(e is c for c in cut)]
     day.update(entries=timeline.normalize([e for e in kept + pieces if e.task != config.DROP]), overrides=overrides)
     return len(cut)
+
+
+def resize(day, numbers, start, end):
+    """entries N (from 1), of one card and lane, made to run from `start` to `end`: what they have outside
+    it is dropped; in your lane, the time added takes their card, your entries there giving it theirs and
+    the minutes without any becoming yours by hand. An agent's time, or time without a card, can only be
+    shortened. An auto
+    entry's part is kept as an override, to replay it when the day is built again. Returns the minutes
+    (dropped, added); ValueError, saying what is wrong"""
+    chosen = [day["entries"][n - 1] for n in sorted(set(numbers))]
+    if len({e.task for e in chosen}) != 1 or len({model.lane_of(e.streams) for e in chosen}) != 1:
+        raise ValueError("entries of one card and lane")
+    if end <= start:
+        raise ValueError("an end after the start")
+    task, lane = chosen[0].task, model.lane_of(chosen[0].streams)
+    first, last = min(e.start for e in chosen), max(e.end for e in chosen)
+    if lane != "you" and (start < first or end > last):
+        raise ValueError(f"an agent's time within {first:%H:%M}-{last:%H:%M}: it can only be shortened, "
+                         "Add time adds yours")
+    if model.is_unattributed(task) and (start < first or end > last):
+        # lengthened, it would take the cards of your time around it
+        raise ValueError(f"time without a card within {first:%H:%M}-{last:%H:%M}: it can only be shortened, "
+                         "give it a card first")
+    overrides, kept, dropped = list(day.get("overrides", [])), [], dt.timedelta()
+    for e in chosen:
+        for a, b in ((e.start, min(e.end, start)), (max(e.start, end), e.end)):
+            if b > a:
+                dropped += b - a
+                if e.source == "auto":
+                    overrides.append({"task": e.task, "start": a.isoformat(), "end": b.isoformat(), "to": config.DROP,
+                                      "lane": lane, "part": True})
+        if min(e.end, end) > max(e.start, start):
+            kept.append(timeline.clip(e, start, end))
+    rest = [e for e in day["entries"] if not any(e is c for c in chosen)]
+    added = dt.timedelta()
+    for x, y in ((start, min(first, end)), (max(last, start), end)):  # the time added, before and after
+        if y <= x:
+            continue
+        added += y - x
+        mine = [e for e in rest if model.lane_of(e.streams) == "you" and e.start < y and x < e.end]
+        for e in mine:
+            if e.task == task:
+                continue
+            a, b = max(x, e.start), min(y, e.end)
+            if e.source == "auto":
+                overrides.append({"task": e.task, "start": a.isoformat(), "end": b.isoformat(), "to": task,
+                                  "lane": "you", "part": True})
+            rest = [r for r in rest if r is not e] + [timeline.clip(e, e.start, a)] * (a > e.start) \
+                + [timeline.clip(e, a, b)._replace(task=task)] + [timeline.clip(e, b, e.end)] * (e.end > b)
+        kept += [model.Entry(task, a, b, "manual", ("manual",))
+                 for a, b, _ in timeline.subtract([(x, y, set())], [(e.start, e.end) for e in mine])]
+    day.update(entries=timeline.normalize(rest + kept), overrides=overrides)
+    return int(dropped.total_seconds()) // 60, int(added.total_seconds()) // 60
 
 
 def dominant(line, events):
