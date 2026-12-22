@@ -297,6 +297,14 @@ counts there from that prompt on, until the next `TL:`. A card you only mention 
 reference) never moves the session, so write `TL:` when you start working on another one. A session
 that never names a card goes to `tracker.fallback_card`, when you set one.
 
+## Changing the day where it shows
+
+In `timelog serve`, click a card, a row's time or a comment to change it in place: Enter or clicking
+elsewhere saves, Escape gives up. A card typed over the chip moves that time to it (`-` drops it).
+A row's time shortened drops what it had outside, which **Answered** lists to bring back; your own row
+lengthened takes your time there, and the minutes without any are added by you. An agent's time,
+and time without a card, can only be shortened.
+
 ## Merging stretches
 In `timelog serve`, tick two or more of your stretches to answer (Ctrl/Shift+click, or the boxes) and press **Merge**: they
 become one stretch, answered once, however far apart they are (a call and the minutes of window after it). It is kept as renames

@@ -135,6 +135,19 @@ header button.primary { margin-left: 4px; }
 .group-head, .row { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 8px; padding: 6px 8px;
   border-radius: 6px; cursor: pointer; align-items: baseline; }
 .group-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.group-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px; }
+.group-head.rest { grid-template-columns: minmax(0, 1fr) auto; }
+/* a card or a time changed in place (edit.js) */
+:is(.card-field, .span-field) { all: unset; box-sizing: border-box; padding: 3px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.span-field { font-size: 13px; font-variant-numeric: tabular-nums; }
+:is(.card-field, .span-field):hover { background: var(--hover); }
+:is(.card-field, .span-field):focus-visible { outline: 2px solid var(--agent); }
+.field-edit { position: relative; padding: 2px 0; }
+.field-edit input { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 6px; }
+.card-edit input { width: 16em; }
+.span-pair { display: inline-flex; gap: 4px; align-items: center; }
+.field-edit .error:empty { display: none; }
 .group-head .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .group-head .time { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-head .time .dim { font-weight: 400; margin-left: 6px; }
@@ -157,10 +170,12 @@ header button.primary { margin-left: 4px; }
 .group.todo .group-head { cursor: default; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .pick { width: 16px; height: 16px; margin: 0; accent-color: var(--agent); cursor: pointer; }
-.rows > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; }
+.rows > li { display: grid; grid-template-columns: 24px 112px minmax(0, 1fr); align-items: center; }
 .rows > li > .pick { justify-self: center; }
-.rows > li > .row { grid-column: 2; }
-.row { grid-template-columns: 96px 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
+.rows > li > .row { grid-column: 3; }
+.rows > li > :is(.span-field, .span-edit) { grid-column: 2; }
+.rows > li:has(> .span-edit) { grid-template-columns: 24px auto minmax(0, 1fr); }  /* the row stays on its line */
+.row { grid-template-columns: 120px minmax(0, 1fr) 44px; padding: 3px 8px; font-size: 13px; }
 .row .when, .row .m { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .m { text-align: right; color: var(--muted); }
 .row .lane { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
@@ -182,9 +197,9 @@ header button.primary { margin-left: 4px; }
 .selection-tools { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .group.todo .row.selected { box-shadow: inset 3px 0 0 var(--todo); }
 .group-head:focus-visible, .row:focus-visible { outline: 2px solid var(--agent); }
-#detail .row { grid-template-columns: 96px minmax(0, 1fr) 44px; }
+#detail .row { grid-template-columns: minmax(0, 1fr) 44px; }
 #detail .row .name { display: none; }
-@media (max-width: 600px) { .row { grid-template-columns: 90px minmax(0, 1fr) 40px; } .row .lane { display: none; } }
+@media (max-width: 600px) { .row { grid-template-columns: minmax(0, 1fr) 40px; } .row .lane { display: none; } }
 
 /* to answer, answered */
 .asked { list-style: none; margin: 0; padding: 0; }
@@ -287,3 +302,6 @@ body.settings-mode #prev, body.settings-mode #date, body.settings-mode #next, bo
 #settings-open[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
 .badge.unsent { color: color-mix(in srgb, var(--todo) 55%, var(--text)); border-color: var(--todo); }
 #worklogs .unsent-tag { display: block; margin-top: 2px; font-size: 12px; color: color-mix(in srgb, var(--todo) 55%, var(--text)); }
+:is(.card-field, .span-field).editable::after { opacity: 0; }
+:is(.card-field, .span-field).editable:is(:hover, :focus-visible)::after { opacity: 1; }
+.card-edit .picks { min-width: 28em; }

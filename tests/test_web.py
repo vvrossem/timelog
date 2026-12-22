@@ -735,6 +735,69 @@ def test_a_split_on_a_day_that_changed_is_refused(built):
             web.split_entry(DATE, views.build(DATE), {"entries": entries, "start": "10:35", "end": "10:40", "task": "XYZ-9"})
 
 
+def resize(numbers, start, end):
+    """makes entries run from start to end, as the page does: on the day it just read"""
+    b = views.build(DATE)
+    wanted = [{"n": n, "start": b["day"]["entries"][n - 1].start.isoformat()} for n in ([numbers] if isinstance(numbers, int) else numbers)]
+    return web.resize_entries(DATE, b, {"entries": wanted, "start": start, "end": end})
+
+
+def test_a_row_shortened_drops_its_ends_and_stays_so_when_the_day_is_built_again(built):
+    assert resize(3, "10:35", "10:45") == 10  # DEF-2 from 10:30 to 10:50
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:35", "10:45")]
+    web.Handler.built.clear()  # ActivityWatch read again
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:35", "10:45")]
+    answers = views.day_view(DATE, views.build(DATE))["answers"]
+    assert [(a["kind"], a["start"][11:16], a["end"][11:16], a["task"]) for a in answers] == [
+        ("dropped", "10:30", "10:35", "DEF-2"), ("dropped", "10:45", "10:50", "DEF-2")]  # each can be brought back
+
+
+def test_your_row_lengthened_takes_your_time_there_and_adds_the_rest_by_hand(built):
+    # the spreadsheet without a card 10:00-10:20, nothing 10:20-10:30, DEF-2 10:30-10:50
+    assert resize(3, "10:15", "10:50") == 15
+    assert [s for s in spans_now() if "10:00" <= s[1] < "10:50"] == [
+        ("?", "10:00", "10:15"), ("DEF-2", "10:15", "10:20"), ("DEF-2", "10:20", "10:30"), ("DEF-2", "10:30", "10:50")]
+    assert [(e.task, e.source) for e in store.load_day(DATE)["entries"] if e.start == at("10:20")] == [("DEF-2", "manual")]
+    web.Handler.built.clear()
+    assert ("DEF-2", "10:15", "10:20") in spans_now()  # the spreadsheet's part is replayed
+    row = [r for r in views.day_view(DATE, views.build(DATE))["rows"] if r["task"] == "DEF-2"]
+    # what you added has its row: the page tells it apart from what was recorded
+    assert [(r["start"][11:16], r["end"][11:16], r["minutes"], r["name"]) for r in row] == [
+        ("10:15", "10:50", 25, ""), ("10:20", "10:30", 10, "added by you")]
+
+
+def test_an_agents_row_can_only_be_shortened(built):
+    with pytest.raises(web.Invalid, match="an agent's time within 09:00-09:30: it can only be shortened"):
+        resize(1, "08:50", "09:30")
+    assert resize(1, "09:00", "09:20") == 10
+    assert [s for s in spans_now() if s[0] == "ABC-1"] == [("ABC-1", "09:00", "09:20")]
+
+
+def test_time_without_a_card_can_only_be_shortened_not_take_the_cards_around_it(built):
+    with pytest.raises(web.Invalid, match="time without a card within 10:00-10:20: it can only be shortened"):
+        resize(2, "10:00", "10:40")  # over DEF-2's 10:30-10:40
+    assert [s for s in spans_now() if s[0] == "DEF-2"] == [("DEF-2", "10:30", "10:50")]
+    resize(2, "10:05", "10:20")
+    assert [s for s in spans_now() if "10:00" <= s[1] < "10:30"] == [("?", "10:05", "10:20")]
+
+
+def test_time_you_added_is_shortened_or_lengthened_as_it_is(built):
+    web.add_time(DATE, views.build(DATE), {"task": "MAN-1", "start": "14:00", "end": "15:00"})
+    n = [e["n"] for e in views.day_view(DATE, views.build(DATE))["entries"] if e["task"] == "MAN-1"][0]
+    resize(n, "14:30", "15:30")
+    assert [s for s in spans_now() if s[0] == "MAN-1"] == [("MAN-1", "14:30", "15:30")]
+    assert store.load_day(DATE)["overrides"] == []  # nothing to replay: it isn't ActivityWatch's
+
+
+@pytest.mark.parametrize("numbers, start, end, error", [
+    (3, "10:45", "10:40", "an end after the start"), ([1, 3], "09:00", "10:50", "entries of one card and lane"),
+    (3, "10:3", "10:40", "start as HH:MM")])
+def test_a_resize_that_makes_no_sense_changes_nothing(built, numbers, start, end, error):
+    with pytest.raises(web.Invalid, match=error):
+        resize(numbers, start, end)
+    assert not os.path.exists(config.DAY_DIR) or store.load_day(DATE) is None
+
+
 def merge_events():
     """three of your windows without a card, in different windows and far apart, and an agent on ABC-1"""
     return sorted([ev("09:00", "ABC-1", minutes=30), window("10:00", 20, "Q4 planning.ods"), window("10:50", 10, "Notes.txt"),

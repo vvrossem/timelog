@@ -135,7 +135,11 @@ function reopenGroup(_first, task) {
 
 function rowHead(r) {
   const head = el("div", { class: "detail-head" });
-  head.append(taskChip(r.task, r.kind), el("span", { class: "dim" }, `${r.lane} · ${hhmm(r.start)}-${hhmm(r.end)} · ${fmt(r.minutes)}`));
+  const entries = () => entriesNumbered(r.entries);
+  const about = el("span", { class: "dim" }, `${r.lane} · `);
+  about.append(spanField(r.start, r.end, (start) => `span:panel:${r.lane}:${r.task}:${start}`, entries, `${cardName(r.task)}, ${r.lane}`),
+               document.createTextNode(` · ${fmt(r.minutes)}`));
+  head.append(cardField(r.task, r.kind, "panel", entries, { label: `${cardName(r.task)} ${hhmm(r.start)}-${hhmm(r.end)}` }), about);
   return head;
 }
 
@@ -302,11 +306,12 @@ function showGroup(task) {
   if (!g) return showNothing();
   const body = panelStart("Card", { mode: "group", task });
   const head = el("div", { class: "detail-head" });
-  head.append(taskChip(g.task, "work"), el("span", { class: "dim" }, `${fmt(g.minutes)} logged · Jira gets ${fmt(g.jira)}`));
+  head.append(cardField(g.task, "work", "panel", () => entriesNumbered(entriesOfGroup(g))),
+              el("span", { class: "dim" }, `${fmt(g.minutes)} logged · Jira gets ${fmt(g.jira)}`));
   body.append(head);
   if (g.summary) body.append(el("p", {}, g.summary));
   const list = el("ul", { class: "rows" });
-  list.append(...g.rows.map(rowOf).map(rowButton));
+  list.append(...g.rows.map(rowOf).map((r) => rowButton(r, "panel")));
   body.append(list);
   const comment = commentBlock(g);
   if (g.replaced) comment.append(el("p", { class: "dim" }, "Jira gets the card's own comment, written in What Jira gets: saving this one replaces it."));

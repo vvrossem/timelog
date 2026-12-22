@@ -394,6 +394,59 @@ def split(day, numbers, start, end, task):
     return len(cut)
 
 
+def resize(day, numbers, start, end):
+    """entries N (from 1), of one card and lane, made to run from `start` to `end`: what they have outside
+    it is dropped; in your lane, the time added takes their card, your entries there giving it theirs and
+    the minutes without any becoming yours by hand. An agent's time, or time without a card, can only be
+    shortened. An auto
+    entry's part is kept as an override, to replay it when the day is built again. Returns the minutes
+    (dropped, added); ValueError, saying what is wrong"""
+    chosen = [day["entries"][n - 1] for n in sorted(set(numbers))]
+    if len({e.task for e in chosen}) != 1 or len({model.lane_of(e.streams) for e in chosen}) != 1:
+        raise ValueError("entries of one card and lane")
+    if end <= start:
+        raise ValueError("an end after the start")
+    task, lane = chosen[0].task, model.lane_of(chosen[0].streams)
+    first, last = min(e.start for e in chosen), max(e.end for e in chosen)
+    if lane != "you" and (start < first or end > last):
+        raise ValueError(f"an agent's time within {first:%H:%M}-{last:%H:%M}: it can only be shortened, "
+                         "Add time adds yours")
+    if model.is_unattributed(task) and (start < first or end > last):
+        # lengthened, it would take the cards of your time around it
+        raise ValueError(f"time without a card within {first:%H:%M}-{last:%H:%M}: it can only be shortened, "
+                         "give it a card first")
+    overrides, kept, dropped = list(day.get("overrides", [])), [], dt.timedelta()
+    for e in chosen:
+        for a, b in ((e.start, min(e.end, start)), (max(e.start, end), e.end)):
+            if b > a:
+                dropped += b - a
+                if e.source == "auto":
+                    overrides.append({"task": e.task, "start": a.isoformat(), "end": b.isoformat(), "to": config.DROP,
+                                      "lane": lane, "part": True})
+        if min(e.end, end) > max(e.start, start):
+            kept.append(timeline.clip(e, start, end))
+    rest = [e for e in day["entries"] if not any(e is c for c in chosen)]
+    added = dt.timedelta()
+    for x, y in ((start, min(first, end)), (max(last, start), end)):  # the time added, before and after
+        if y <= x:
+            continue
+        added += y - x
+        mine = [e for e in rest if model.lane_of(e.streams) == "you" and e.start < y and x < e.end]
+        for e in mine:
+            if e.task == task:
+                continue
+            a, b = max(x, e.start), min(y, e.end)
+            if e.source == "auto":
+                overrides.append({"task": e.task, "start": a.isoformat(), "end": b.isoformat(), "to": task,
+                                  "lane": "you", "part": True})
+            rest = [r for r in rest if r is not e] + [timeline.clip(e, e.start, a)] * (a > e.start) \
+                + [timeline.clip(e, a, b)._replace(task=task)] + [timeline.clip(e, b, e.end)] * (e.end > b)
+        kept += [model.Entry(task, a, b, "manual", ("manual",))
+                 for a, b, _ in timeline.subtract([(x, y, set())], [(e.start, e.end) for e in mine])]
+    day.update(entries=timeline.normalize(rest + kept), overrides=overrides)
+    return int(dropped.total_seconds()) // 60, int(added.total_seconds()) // 60
+
+
 def dominant(line, events):
     """the piece (page, window, call or agent session) that holds more than half of the line's
     entries, or None. Pages showing a card of their own don't count: a rule never applies over them"""

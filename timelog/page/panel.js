@@ -174,7 +174,7 @@ function showSelection() {
               el("span", { class: "dim" }, fmt(rows.reduce((sum, r) => sum + r.minutes, 0))));
   body.append(head, tools);
   const list = el("ul", { class: "rows" });
-  list.append(...rows.map(rowButton));
+  list.append(...rows.map((r) => rowButton(r, "picked")));
   body.append(list);
   const numbers = new Set(rows.flatMap((r) => r.entries));
   const entries = view.entries.filter((e) => numbers.has(e.n)).sort((a, b) => a.start.localeCompare(b.start));

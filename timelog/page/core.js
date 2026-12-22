@@ -134,15 +134,17 @@ async function load(date, keep = false) {
   return true;
 }
 
-// after a change made where it shows: the day read again, the panel showing what it showed, and the
-// focus back on the field changed (`key`, see edit.js), unless another was opened meanwhile
-async function refresh(key) {
+// after a change made where it shows: the day read again, the panel showing what it showed (a card
+// `moved` to another, that one), and the focus back on the field changed (`key`, see edit.js), unless
+// another was opened meanwhile
+async function refresh(key, moved = null) {
   const before = panel;
   const row = before.mode === "row" ? rowOf(before.id) : null;
   const entry = before.mode === "entry" ? view.entries.find((e) => e.n === before.n) : null;
   const question = before.mode === "question" ? current() : null;
   if (!(await load(view.date, true))) return false;
-  if (before.mode === "group" && groupOf(before.task)) showGroup(before.task);
+  const task = before.mode === "group" && moved?.from === before.task ? moved.to : before.task;
+  if (before.mode === "group" && groupOf(task)) showGroup(task);
   else if (row) {
     const there = view.rows.filter((r) => r.lane === row.lane && overlaps(r, row));
     const again = there.find((r) => r.task === row.task) || there[0];
@@ -155,7 +157,7 @@ async function refresh(key) {
     const again = view.questions.find((q) => overlaps(q, question));
     if (again) showQuestion(again.id);
   }
-  if (key && !fieldNext && (!fieldOpen || fieldOpen.key === key)) fieldNode(key)?.focus();
+  if (key && !fieldNext && (!fieldOpen || fieldOpen.key === fieldSaving)) fieldNode(key)?.focus();
   return true;
 }
 
@@ -221,6 +223,15 @@ function groupOf(task) {
 
 function entriesOfGroup(g) {
   return g.rows.flatMap((id) => rowOf(id).entries);
+}
+
+// the entries numbered so, as the day has them now
+function entriesNumbered(numbers) {
+  return numbers.map((n) => view.entries.find((e) => e.n === n)).filter(Boolean);
+}
+
+function cardName(task) {
+  return task === "?" || task.startsWith("? ") ? "no card" : task;
 }
 
 function isSelected(n) {

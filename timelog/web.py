@@ -287,6 +287,23 @@ def split_entry(date, built, body):
     return cut
 
 
+def resize_entries(date, built, body):
+    """makes entries, as `entries` lists them like /api/set does, run from `start` to `end` (HH:MM), as
+    daily.resize does. Returns how many minutes it dropped and added"""
+    day = built["day"]
+    wanted = body.get("entries")
+    if not isinstance(wanted, list) or not wanted:
+        raise Invalid("no entry")
+    numbers = [picked_entry(day, item) for item in wanted]
+    start, end = time_of(date, body, "start"), time_of(date, body, "end")
+    try:
+        dropped, added = daily.resize(day, numbers, start, end)
+    except ValueError as e:
+        raise Invalid(str(e))
+    answering.saved_then_fetched(argparse.Namespace(date=date), day, built["events"])
+    return dropped + added
+
+
 def card_or_open(body):
     """the card of an answer, as card_of reads it, or `?`: no card yet"""
     if str(body.get("task", "")).strip() == config.UNATTRIBUTED:
@@ -600,7 +617,7 @@ ACTIONS = {"/api/settings/cards": settings_action(settings.set_cards),
            "/api/settings/folder": settings_action(settings.set_folder),
            "/api/settings/rule": settings_action(settings.set_rule),
            "/api/settings/default": settings_action(settings.set_default),
-           "/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/undo": undo, "/api/comment": comment,
+           "/api/merge": merge_stretches, "/api/unmerge": unmerge_stretch, "/api/add": add_time, "/api/answer": answer, "/api/answer-many": answer_many, "/api/set": set_entries, "/api/split": split_entry, "/api/resize": resize_entries, "/api/undo": undo, "/api/comment": comment,
            "/api/push": push_day, "/api/entered": entered}
 
 

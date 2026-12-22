@@ -58,7 +58,8 @@ function drawAsked() {
 
 const LANE_KINDS = { agent: "agent", call: "call", todo: "todo", work: "work" };
 
-function rowButton(r) {
+// a row: its time to change in place, then what opens it. `where` tells apart the places it shows
+function rowButton(r, where = "list") {
   const pick = el("input", {
     type: "checkbox", class: "pick", "data-pick-row": r.id,
     "aria-label": `Select ${r.lane} row for ${r.task} at ${hhmm(r.start)}-${hhmm(r.end)}`,
@@ -70,14 +71,15 @@ function rowButton(r) {
   });
   const button = el("button", { class: "row", type: "button", "data-row": r.id,
                                 title: `${r.task} · ${hhmm(r.start)}-${hhmm(r.end)} · ${r.minutes} min` });
-  button.append(el("span", { class: "when" }, `${hhmm(r.start)}-${hhmm(r.end)}`),
-                el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
+  const when = spanField(r.start, r.end, (start) => `span:${where}:${r.lane}:${r.task}:${start}`, () => entriesNumbered(r.entries),
+                         `${cardName(r.task)}, ${r.lane}`);
+  button.append(el("span", { class: "lane", style: `--c: var(${COLORS[LANE_KINDS[r.kind]]})` }, r.lane),
                 el("span", { class: "name" }, r.name || (r.kind === "call" ? "call" : "")),
                 el("span", { class: "m" }, fmt(r.minutes)));
   button.classList.toggle("picked", picked.has(r.id));
   button.addEventListener("click", (ev) => pickOr(ev, "row", r.id, () => openRow(r)));
   const li = el("li", { class: "row-item" });
-  li.append(pick, button);
+  li.append(pick, when, button);
   return li;
 }
 
@@ -164,23 +166,25 @@ function drawGroups() {
     head.append(taskChip("Without a card", "todo"), el("span", { class: "sum" }, "answer them above, or click one"),
                 el("span", { class: "time" }, fmt(todo.reduce((sum, r) => sum + r.minutes, 0))));
     const list = el("ul", { class: "rows" });
-    list.append(...todo.map(rowButton));
+    list.append(...todo.map((r) => rowButton(r)));
     block.append(head, list);
     box.append(block);
   }
   const groups = view.groups.filter((g) => g.rows.some((id) => shown.has(id)));
   for (const g of groups) {
     const block = el("div", { class: "group" });
-    const head = el("button", { class: "group-head", type: "button", "data-g": g.task, title: "See this card, move or drop all of it" });
+    const top = el("div", { class: "group-top" });
+    const head = el("button", { class: "group-head rest", type: "button", "data-g": g.task, title: "See this card, move or drop all of it" });
     const time = el("span", { class: "time" }, fmt(g.minutes));
     if (g.jira !== g.minutes) time.append(el("span", { class: "dim" }, `Jira ${fmt(g.jira)}`));
     const kinds = g.rows.map((id) => rowOf(id).kind);
-    head.append(taskChip(g.task, kinds.every((k) => k === "agent") ? "agent" : "work"), el("span", { class: "sum" }, g.summary), time);
+    head.append(el("span", { class: "sum" }, g.summary), time);
     head.addEventListener("click", () => showGroup(g.task));
-    block.append(head);
+    top.append(cardField(g.task, kinds.every((k) => k === "agent") ? "agent" : "work", "group", () => entriesNumbered(entriesOfGroup(g))), head);
+    block.append(top);
     block.append(commentLine(g));
     const list = el("ul", { class: "rows" });
-    list.append(...g.rows.map(rowOf).filter((r) => shown.has(r.id)).map(rowButton));
+    list.append(...g.rows.map(rowOf).filter((r) => shown.has(r.id)).map((r) => rowButton(r)));
     block.append(list);
     box.append(block);
   }
@@ -199,7 +203,8 @@ function drawNotes() {
 function drawWorklogs() {
   $("worklogs").replaceChildren(...view.worklogs.map((w) => {
     const card = el("td");
-    card.append(taskChip(w.card, "work"));
+    // the card's worklog: all its tasks' entries
+    card.append(cardField(w.card, "work", "table", () => view.entries.filter((e) => w.tasks.includes(e.task))));
     const tr = el("tr");
     if (w.sent === "add" || w.sent === "update") {  // a day sent: this one changed since, or is new
       tr.classList.add("unsent");
