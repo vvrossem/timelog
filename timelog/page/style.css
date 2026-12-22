@@ -280,3 +280,5 @@ body.settings-mode #settings-label { display: inline; }
 body.settings-mode #day-label, body.settings-mode #pushed, body.settings-mode #todo-badge, body.settings-mode #push-open,
 body.settings-mode #prev, body.settings-mode #date, body.settings-mode #next, body.settings-mode #today, body.settings-mode #reload { display: none; }
 #settings-open[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
+.badge.unsent { color: color-mix(in srgb, var(--todo) 55%, var(--text)); border-color: var(--todo); }
+#worklogs .unsent-tag { display: block; margin-top: 2px; font-size: 12px; color: color-mix(in srgb, var(--todo) 55%, var(--text)); }

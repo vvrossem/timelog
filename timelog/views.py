@@ -16,6 +16,7 @@ from . import daily
 from . import jira
 from . import jira_rest
 from . import model
+from . import push
 from . import sources
 from . import strip
 from . import style
@@ -173,12 +174,16 @@ def day_view(date, built):
     bounds = strip.bounds([e for _n, e in shown], gaps)
     lines = sync.day_worklogs(day, [e for _n, e in shown if not model.is_unattributed(e.task)], model.card_regex())
     own = day.get("worklog_comments", {})
+    # a day sent to Jira: what changed since, as the push would see it from what it sent
+    plan = push.plan(lines, day["pushed"], None) if day.get("pushed") else []
+    sent = {(x.card, x.started): x.action for x in plan}
     tasks = defaultdict(dict)  # a card's tasks, as its worklog gathers them
     for _n, e in shown:
         tasks[jira.card_of_task(e.task, model.card_regex())][e.task] = None
     worklogs = [{"card": w.card, "start": w.started.isoformat(), "minutes": w.minutes, "comment": w.comment,
-                 "own": w.card in own, "tasks": list(tasks[w.card])} for w in lines]
-    sent = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
+                 "own": w.card in own, "sent": sent.get((w.card, w.started)), "tasks": list(tasks[w.card])}
+                for w in lines]
+    total = dt.timedelta(minutes=sum(w.minutes for w in lines))  # the list's total: no `?` worklog
     rows = rows_view(day, built["named"], built["asked"])
     return {
         "date": date,
@@ -196,10 +201,11 @@ def day_view(date, built):
                  for a, b in gaps],  # the review asks from the minute
         "away": [span(a, b) for a, b in strip.away_spans(entries, events)],
         "totals": [{"what": what, "time": time, "about": about}
-                   for what, time, about in daily.logged_rows([e for _n, e in shown], sent)],
+                   for what, time, about in daily.logged_rows([e for _n, e in shown], total)],
         "worklogs": worklogs,
         "notes": list(notes),
         "pushed": daily.handed_over(day),
+        "unsent": sum(1 for x in plan if x.action in ("add", "update", "delete")),
         "questions": [question_view(i, row, q) for i, (row, q) in enumerate(built["asked"])],
         "rows": rows,
         "groups": cards_view(date, day, rows),

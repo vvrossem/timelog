@@ -201,6 +201,11 @@ function drawWorklogs() {
     const card = el("td");
     card.append(taskChip(w.card, "work"));
     const tr = el("tr");
+    if (w.sent === "add" || w.sent === "update") {  // a day sent: this one changed since, or is new
+      tr.classList.add("unsent");
+      card.append(el("span", { class: "unsent-tag", title: "Jira has it as it was sent: Send to Jira updates it" },
+                     w.sent === "add" ? "not in Jira" : "changed since sent"));
+    }
     // the comment Jira gets: a card of one task, that task's; of several, or with a comment of its own
     // still, the card's own, which stands for what its tasks' comments join into
     const tasks = view.groups.filter((g) => w.tasks.includes(g.task));

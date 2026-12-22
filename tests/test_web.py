@@ -354,11 +354,26 @@ def test_what_was_answered_is_listed_and_can_be_taken_back(built):
 def test_a_handed_over_day_keeps_what_was_sent(built):
     answer("09:30", "-")
     day = store.load_day(DATE)
-    day["pushed"] = [{"id": "1", "card": "ABC-1", "started": "", "minutes": 30, "comment": ""}]
+    day["pushed"] = [{"id": "1", "card": "ABC-1", "started": at("09:00").isoformat(), "minutes": 30, "comment": ""}]
     store.save_day(DATE, day, quiet=True)
     b = views.build(DATE)
     with pytest.raises(web.Invalid, match="handed over"):
         web.undo(DATE, b, views.day_view(DATE, b)["answers"][0])
+
+
+def test_a_day_sent_to_jira_shows_what_changed_since(built):
+    view = views.day_view(DATE, views.build(DATE))
+    assert [w["sent"] for w in view["worklogs"]] == [None, None] and view["unsent"] == 0  # never sent
+    day = store.load_day(DATE) or views.build(DATE)["day"]
+    day["pushed"] = [{"id": str(i), "card": w["card"], "started": w["start"], "minutes": w["minutes"], "comment": w["comment"]}
+                     for i, w in enumerate(view["worklogs"])]
+    store.save_day(DATE, day, quiet=True)
+    view = views.day_view(DATE, views.build(DATE))
+    assert [w["sent"] for w in view["worklogs"]] == ["keep", "keep"] and view["unsent"] == 0
+    web.comment(DATE, views.build(DATE), {"task": "DEF-2", "comment": "written after the push"})
+    view = views.day_view(DATE, views.build(DATE))
+    assert [(w["card"], w["sent"]) for w in view["worklogs"]] == [("ABC-1", "keep"), ("DEF-2", "update")]
+    assert view["unsent"] == 1 and view["pushed"]
 
 
 @pytest.fixture

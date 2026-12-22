@@ -338,7 +338,7 @@ async function loadPending() {
 
 function drawPending() {
   const late = view && pendingDays.some((d) => d.date === view.date && d.late !== null);  // sent, then more work
-  for (const id of ["push-open", "push-open-2"]) $(id).textContent = view?.pushed && !late ? "Jira…" : "Send to Jira…";
+  for (const id of ["push-open", "push-open-2"]) $(id).textContent = view?.pushed && !late && !view.unsent ? "Jira…" : "Send to Jira…";
   const bar = $("pending");
   bar.hidden = !pendingDays.length;
   if (!pendingDays.length) return;

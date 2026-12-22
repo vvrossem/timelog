@@ -138,6 +138,10 @@ function render() {
   $("day-label").textContent = view.label;
   document.title = "timelog · " + view.label;
   $("pushed").hidden = !view.pushed;
+  // sent, then changed: Jira has the worklogs as they were
+  $("pushed").textContent = view.unsent ? `handed over · ${view.unsent} change${view.unsent > 1 ? "s" : ""} not sent` : "handed over";
+  $("pushed").classList.toggle("unsent", view.unsent > 0);
+  $("pushed").title = view.unsent ? "Changed since it was sent: Send to Jira updates it" : "";
   $("next").disabled = view.date >= view.today;
   $("date").max = view.today;
   drawPending();

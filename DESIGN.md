@@ -174,6 +174,9 @@ asked about. You can still change anything in the editor (`timelog 16.11 --edit`
 updates only what changed. `timelog day 16.11 --rebuild` builds it again anyway, and lists what changes per
 card against what you pushed.
 
+In `timelog serve`, a pushed day you change says how many worklogs differ from what was sent, and
+*What Jira gets* marks them, until you send them.
+
 ## Compared with the Timesheet Assistant
 
 timelog shares its ideas, not its code (Odoo enterprise license): the match string, `name`,
